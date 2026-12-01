@@ -67,6 +67,8 @@ Saved model selections are preserved through temporary catalog failures. Subscri
 
 By default, the model picker advertises the complete `openai-codex` catalog. Open **Settings → OpenAI Codex** and use the model checkboxes to choose which entries remain visible. The selection is live and durable; dsh refreshes the Web and TUI model directories after it changes.
 
+**Automatic** shows the latest version in each GPT Astra, Sol, Terra, and Luna family, along with all other models. Turn it off to restore your manual selection.
+
 The same initial subset can be seeded through `models` on the `llm-openai-codex` entry while preserving provider order:
 
 ```yaml

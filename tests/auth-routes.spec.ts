@@ -298,6 +298,7 @@ describe('OpenAI Codex Web OAuth boundary', () => {
 
   it('serves and updates the model discovery subset through the plugin settings route', async () => {
     const snapshot = {
+      automaticModelSelection: false,
       availableModels: [
         { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', contextWindow: 272_000 },
         { id: 'gpt-5.6-sol', name: 'GPT-5.6 Sol', contextWindow: 272_000 },
@@ -339,6 +340,19 @@ describe('OpenAI Codex Web OAuth boundary', () => {
       method: 'POST', body: JSON.stringify({ modelContextWindow: { ...modelContextWindow, tokens: -1 } }),
     }), invalidCapacity)
     expect(invalidCapacity.observed.status).toBe(400)
+
+    const automaticResponse = response()
+    await route.handler(request({
+      method: 'POST', body: JSON.stringify({ automaticModelSelection: true }),
+    }), automaticResponse)
+    expect(automaticResponse.observed.status).toBe(200)
+    expect(updateModelCatalog).toHaveBeenLastCalledWith({ automaticModelSelection: true })
+
+    const invalidAutomatic = response()
+    await route.handler(request({
+      method: 'POST', body: JSON.stringify({ automaticModelSelection: 'true' }),
+    }), invalidAutomatic)
+    expect(invalidAutomatic.observed.status).toBe(400)
   })
 
   it('serves and validates the image generation model', async () => {

@@ -2,21 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { IconChevronDownOutlineRegular, Menu } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, IconChevronDownOutlineRegular, Menu, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { OpenAICodexUsage } from "../usage.ts";
 import type {
   FastModePreferences,
   ImageToolPreferences,
   ModelCatalogEntry,
+  ModelCatalogPreferences,
   ModelCatalogSettings,
   ResponseApiPreferences,
   SearchPreferences,
 } from "../tool-policy.ts";
 import type { OpenAICodexSettingsKey } from "./locales.ts";
-import type {
-  OpenAICodexProxyMode,
-  ProxyPreferences,
-} from "../proxy.ts";
+import type { ProxyPreferences } from "../proxy.ts";
 import { IMAGE_GENERATION_SERVICES, OPENAI_CODEX_IMAGE_MODELS, isImageModelSlug } from "../image-model.ts";
 import { OPENAI_CODEX_SEARCH_SETTINGS_PATH } from "../auth-paths.ts";
 import { DEFAULT_REASONING_SUMMARY, isReasoningSummary, REASONING_SUMMARIES } from "../reasoning-summary.ts";
@@ -169,18 +167,6 @@ const toggleCopyStyle: CSSProperties = {
   flexDirection: "column",
   gap: 3,
 };
-const toggleTrackStyle: CSSProperties = {
-  position: "relative",
-  width: 40,
-  height: 22,
-  flex: "0 0 auto",
-  marginTop: 1,
-  padding: 0,
-  border: 0,
-  borderRadius: 999,
-  cursor: "pointer",
-  transition: "background 120ms ease",
-};
 const modelTableStyle: CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
@@ -209,30 +195,6 @@ const numberInputStyle: CSSProperties = {
   font: "inherit",
   fontSize: 14,
 };
-const proxyModeStyle: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  overflow: "hidden",
-  border: "1px solid var(--dsw-alias-border-l2)",
-  borderRadius: 999,
-  background: "var(--dsw-alias-bg-layer-1)",
-  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
-};
-const proxyModeButtonStyle: CSSProperties = {
-  boxSizing: "border-box",
-  minWidth: 0,
-  minHeight: 40,
-  padding: "8px 12px",
-  border: 0,
-  borderRadius: 0,
-  background: "transparent",
-  color: "var(--dsw-alias-label-secondary)",
-  font: "inherit",
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: "pointer",
-  transition: "background 140ms ease, color 140ms ease",
-};
 const proxyInputStyle: CSSProperties = {
   ...numberInputStyle,
   width: "auto",
@@ -254,126 +216,56 @@ const commandStyle: CSSProperties = {
   overflowWrap: "anywhere",
 };
 
-function PreferenceToggle({
-  checked,
+function SettingsDropdown({
+  id,
+  items,
+  selectedId,
   disabled,
-  label,
-  onChange,
+  describedBy,
+  onSelect,
 }: {
-  checked: boolean;
+  id: string;
+  items: readonly { id: string; label: string }[];
+  selectedId: string;
   disabled: boolean;
-  label: string;
-  onChange(value: boolean): void;
+  describedBy?: string;
+  onSelect(id: string): void;
 }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const shown = open && !disabled;
+  const valueId = `${id}-value`;
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      style={{
-        ...toggleTrackStyle,
-        opacity: disabled ? 0.55 : 1,
-        backgroundColor: checked
-          ? "var(--dsw-alias-button-primary-fill)"
-          : "var(--dsw-alias-bg-layer-2, #c8ccd2)",
+    <Menu
+      open={shown}
+      onClose={() => setOpen(false)}
+      items={items}
+      selectedId={selectedId}
+      onSelect={id => {
+        trigger.current?.focus({ preventScroll: true });
+        setOpen(false);
+        if (id !== selectedId) onSelect(id);
       }}
-      onClick={() => {
-        onChange(!checked);
-      }}>
-      <span
-        style={{
-          position: "absolute",
-          top: 3,
-          left: checked ? 21 : 3,
-          width: 16,
-          height: 16,
-          borderRadius: "50%",
-          backgroundColor: "var(--dsw-alias-label-primary-foreground)",
-          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.25)",
-          transition: "left 120ms ease",
-        }}
-      />
-    </button>
-  );
-}
-
-function ProxyModeControl({
-  value,
-  disabled,
-  onChange,
-  t,
-}: {
-  value: OpenAICodexProxyMode;
-  disabled: boolean;
-  onChange(value: OpenAICodexProxyMode): void;
-  t: OpenAICodexSettingsInjected["t"];
-}) {
-  const options: Array<{
-    value: OpenAICodexProxyMode;
-    label: OpenAICodexSettingsKey;
-  }> = [
-    { value: "off", label: "proxyModeOff" },
-    { value: "scoped", label: "proxyModeScoped" },
-    { value: "global", label: "proxyModeGlobal" },
-  ];
-  return (
-    <div
-      style={proxyModeStyle}
-      role="radiogroup"
-      aria-label={t("proxyMode")}
-      onKeyDown={(event) => {
-        if (
-          event.key !== "ArrowLeft" &&
-          event.key !== "ArrowRight" &&
-          event.key !== "ArrowUp" &&
-          event.key !== "ArrowDown"
-        ) {
-          return;
-        }
-        event.preventDefault();
-        const currentIndex = options.findIndex((option) => option.value === value);
-        const direction =
-          event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-        const nextIndex =
-          (currentIndex + direction + options.length) % options.length;
-        const nextOption = options[nextIndex];
-        if (nextOption === undefined) return;
-        onChange(nextOption.value);
-        const buttons = event.currentTarget.querySelectorAll("button");
-        buttons.item(nextIndex).focus();
-      }}>
-      {options.map((option, index) => {
-        const selected = value === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            disabled={disabled}
-            style={{
-              ...proxyModeButtonStyle,
-              opacity: disabled ? 0.55 : 1,
-              ...(index === 0
-                ? {}
-                : { borderLeft: "1px solid var(--dsw-alias-border-l2)" }),
-              ...(selected
-                ? {
-                    background: "var(--dsw-alias-button-primary-fill)",
-                    color: "var(--dsw-alias-label-primary-foreground)",
-                  }
-                : {}),
-            }}
-            onClick={() => {
-              onChange(option.value);
-            }}>
-            {t(option.label)}
-          </button>
-        );
-      })}
-    </div>
+      portal
+      autoFocus
+      minWidthFromAnchor
+      anchor={
+        <Button
+          ref={trigger}
+          id={id}
+          variant="outline"
+          aria-haspopup="menu"
+          aria-expanded={shown}
+          aria-labelledby={`${id}-label ${valueId}`}
+          aria-describedby={describedBy}
+          disabled={disabled}
+          onClick={() => setOpen(value => !value)}
+        >
+          <span id={valueId}>{items.find(item => item.id === selectedId)?.label}</span>
+          <IconChevronDownOutlineRegular aria-hidden="true" />
+        </Button>
+      }
+    />
   );
 }
 
@@ -421,20 +313,21 @@ function contextWindowTokens(draft: string): number | null | undefined {
 interface ModelRowProps {
   model: ModelCatalogEntry;
   checked: boolean;
-  disabled: boolean;
+  busy: boolean;
+  automatic: boolean;
   onChange: (checked: boolean) => void;
   onWindowChange: (id: string, tokens: number | null) => Promise<void>;
   onInvalidWindow: () => void;
   t: NonNullable<OpenAICodexSettingsProps["t"]>;
 }
 
-function ModelRow({ model, checked, disabled, onChange, onWindowChange, onInvalidWindow, t }: ModelRowProps) {
+function ModelRow({ model, checked, busy, automatic, onChange, onWindowChange, onInvalidWindow, t }: ModelRowProps) {
   const defaultWindow = model.defaultContextWindow ?? model.contextWindow;
   const initial = contextWindowDraft(model.contextWindow === defaultWindow ? null : model.contextWindow);
   const [draft, setDraft] = useState(initial);
   useEffect(() => setDraft(initial), [initial]);
   const save = () => {
-    if (draft === initial || disabled) return;
+    if (draft === initial || busy) return;
     const tokens = contextWindowTokens(draft);
     if (tokens === undefined) {
       onInvalidWindow();
@@ -455,7 +348,7 @@ function ModelRow({ model, checked, disabled, onChange, onWindowChange, onInvali
           aria-label={t("modelWindowLabel", { name: model.name })}
           placeholder={contextWindowDraft(defaultWindow)}
           value={draft}
-          disabled={disabled}
+          disabled={busy}
           style={{ ...numberInputStyle, width: "8ch" }}
           onChange={event => setDraft(event.currentTarget.value)}
           onBlur={save}
@@ -465,9 +358,9 @@ function ModelRow({ model, checked, disabled, onChange, onWindowChange, onInvali
         />
       </td>
       <td style={modelCellStyle}>
-        <PreferenceToggle
+        <Switch
           checked={checked}
-          disabled={disabled}
+          disabled={busy || automatic}
           label={t("modelEnableLabel", { name: model.name })}
           onChange={onChange}
         />
@@ -663,8 +556,6 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
   const [imageToolsBusy, setImageToolsBusy] = useState(false);
   const [imageToolsError, setImageToolsError] = useState<string | undefined>();
   const [customImageModel, setCustomImageModel] = useState<string | undefined>();
-  const [imageServiceMenuOpen, setImageServiceMenuOpen] = useState(false);
-  const imageServiceTrigger = useRef<HTMLButtonElement>(null);
   const [imageApiKey, setImageApiKey] = useState("");
   const imageService = imageTools?.imageGenerationService ?? "subscription";
   const imageServiceOptions = IMAGE_GENERATION_SERVICES.map(id => ({
@@ -912,37 +803,26 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
     modelId: string,
     checked: boolean
   ): Promise<void> => {
-    if (modelCatalog === undefined) return;
+    if (modelCatalog === undefined || modelCatalog.automaticModelSelection) return;
     const selected = new Set(modelCatalog.models);
     if (checked) selected.add(modelId);
     else selected.delete(modelId);
     const models = modelCatalog.availableModels
       .filter((model) => selected.has(model.id))
       .map((model) => model.id);
-    setModelCatalogBusy(true);
-    setModelCatalogError(undefined);
-    try {
-      setModelCatalog(
-        await jsonRequest<ModelCatalogSettings>(MODEL_CATALOG_PATH, "POST", {
-          models,
-        })
-      );
-    } catch {
-      setModelCatalogError(t("modelCatalogSettingsFailed"));
-    } finally {
-      setModelCatalogBusy(false);
-    }
+    await updateModelCatalog({ models });
   };
 
-  const updateModelWindow = async (id: string, tokens: number | null): Promise<void> => {
+  const updateModelCatalog = async (
+    patch: Partial<ModelCatalogPreferences>
+  ): Promise<void> => {
     setModelCatalogBusy(true);
     setModelCatalogError(undefined);
     try {
-      setModelCatalog(await jsonRequest<ModelCatalogSettings>(MODEL_CATALOG_PATH, "POST", {
-        modelContextWindow: { id, tokens },
-      }));
+      setModelCatalog(await jsonRequest<ModelCatalogSettings>(MODEL_CATALOG_PATH, "POST", patch));
     } catch {
-      setModelCatalogError(t("contextWindowSettingsFailed"));
+      setModelCatalogError(t(patch.modelContextWindow === undefined
+        ? "modelCatalogSettingsFailed" : "contextWindowSettingsFailed"));
     } finally {
       setModelCatalogBusy(false);
     }
@@ -962,7 +842,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
       );
       setProxy(saved);
       if (patch.proxyUrl !== undefined) setProxyDraft(saved.proxyUrl);
-      setProxySaved(true);
+      setProxySaved(patch.proxyUrl !== undefined || saved.proxyUrl !== "");
     } catch (error: unknown) {
       setProxyError(
         error instanceof Error ? error.message : t("proxySettingsFailed")
@@ -1142,7 +1022,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
             <span style={statusStyle}>{t("useCodexSearch")}</span>
             <span style={bodyStyle}>{t("useCodexSearchHint")}</span>
           </span>
-          <PreferenceToggle
+          <Switch
             label={t("useCodexSearch")}
             disabled={search === undefined || searchBusy}
             checked={search?.useCodexSearch ?? false}
@@ -1156,15 +1036,28 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           <h3 style={quotaTitleStyle}>{t("proxy")}</h3>
           <p style={{ ...bodyStyle, marginTop: 5 }}>{t("proxyIntro")}</p>
         </div>
-        <ProxyModeControl
-          value={proxy?.proxyMode ?? "off"}
-          disabled={proxy === undefined || proxyBusy}
-          onChange={(proxyMode) => {
-            void updateProxy({ proxyMode });
-          }}
-          t={t}
-        />
-        <p style={bodyStyle}>
+        <div style={{ ...rowStyle, justifyContent: "flex-start" }}>
+          <label id="openai-codex-proxy-mode-label" htmlFor="openai-codex-proxy-mode" style={statusStyle}>
+            {t("proxyMode")}
+          </label>
+          <SettingsDropdown
+            id="openai-codex-proxy-mode"
+            items={[
+              { id: "off", label: t("proxyModeOff") },
+              { id: "scoped", label: t("proxyModeScoped") },
+              { id: "global", label: t("proxyModeGlobal") },
+            ]}
+            selectedId={proxy?.proxyMode ?? "off"}
+            disabled={proxy === undefined || proxyBusy}
+            describedBy="openai-codex-proxy-mode-hint"
+            onSelect={proxyMode => {
+              if (proxyMode === "off" || proxyMode === "scoped" || proxyMode === "global") {
+                void updateProxy({ proxyMode });
+              }
+            }}
+          />
+        </div>
+        <p id="openai-codex-proxy-mode-hint" style={bodyStyle}>
           {t(
             proxy?.proxyMode === "scoped"
               ? "proxyModeScopedHint"
@@ -1212,6 +1105,18 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           <h3 style={quotaTitleStyle}>{t("modelCatalog")}</h3>
           <p style={{ ...bodyStyle, marginTop: 5 }}>{t("modelCatalogIntro")}</p>
         </div>
+        <div style={toggleRowStyle}>
+          <span style={toggleCopyStyle}>
+            <span style={statusStyle}>{t("modelCatalogAutomatic")}</span>
+            <span style={bodyStyle}>{t("modelCatalogAutomaticHint")}</span>
+          </span>
+          <Switch
+            label={t("modelCatalogAutomatic")}
+            checked={modelCatalog?.automaticModelSelection ?? false}
+            disabled={modelCatalog === undefined || modelCatalogBusy}
+            onChange={automaticModelSelection => { void updateModelCatalog({ automaticModelSelection }); }}
+          />
+        </div>
         {modelCatalog !== undefined && modelCatalog.availableModels.length > 0 ? (
           <>
             <div style={{ overflowX: "auto" }}>
@@ -1230,9 +1135,10 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
                       key={model.id}
                       model={model}
                       checked={modelCatalog.models.includes(model.id)}
-                      disabled={modelCatalogBusy}
+                      busy={modelCatalogBusy}
+                      automatic={modelCatalog.automaticModelSelection}
                       onChange={checked => { void updateVisibleModel(model.id, checked); }}
-                      onWindowChange={updateModelWindow}
+                      onWindowChange={(id, tokens) => updateModelCatalog({ modelContextWindow: { id, tokens } })}
                       onInvalidWindow={() => setModelCatalogError(t("contextWindowInvalid"))}
                       t={t}
                     />
@@ -1255,17 +1161,18 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           <p style={{ ...bodyStyle, marginTop: 5 }}>{t("imageToolsIntro")}</p>
         </div>
         <div style={{ ...rowStyle, justifyContent: "flex-start" }}>
-          <label htmlFor="openai-codex-image-model" style={statusStyle}>
+          <label id="openai-codex-image-model-label" htmlFor="openai-codex-image-model" style={statusStyle}>
             {t("imageGenerationModel")}
           </label>
-          <select
+          <SettingsDropdown
             id="openai-codex-image-model"
-            aria-label={t("imageGenerationModel")}
-            value={imageModelChoice}
+            items={[
+              ...OPENAI_CODEX_IMAGE_MODELS.map(model => ({ id: model.id, label: model.name })),
+              { id: CUSTOM_IMAGE_MODEL, label: t("imageModelCustom") },
+            ]}
+            selectedId={imageModelChoice}
             disabled={imageSettingsDisabled}
-            style={{ ...numberInputStyle, width: "auto" }}
-            onChange={(event) => {
-              const model = event.currentTarget.value;
+            onSelect={model => {
               if (model === CUSTOM_IMAGE_MODEL) {
                 setCustomImageModel(savedPreset ? "" : savedImageModel);
               } else {
@@ -1273,14 +1180,8 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
                   if (saved) setCustomImageModel(undefined);
                 });
               }
-            }}>
-            {OPENAI_CODEX_IMAGE_MODELS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.name}
-              </option>
-            ))}
-            <option value={CUSTOM_IMAGE_MODEL}>{t("imageModelCustom")}</option>
-          </select>
+            }}
+          />
           {imageModelChoice === CUSTOM_IMAGE_MODEL && (
             <form style={{ ...rowStyle, justifyContent: "flex-start" }} onSubmit={(event) => {
               event.preventDefault();
@@ -1310,40 +1211,20 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           )}
         </div>
         <div style={{ ...rowStyle, justifyContent: "flex-start" }}>
-          <span id="openai-codex-image-service-label" style={statusStyle}>{t("imageGenerationService")}</span>
-          <Menu
-            open={imageServiceMenuOpen && !imageSettingsDisabled}
-            onClose={() => setImageServiceMenuOpen(false)}
+          <label id="openai-codex-image-service-label" htmlFor="openai-codex-image-service" style={statusStyle}>
+            {t("imageGenerationService")}
+          </label>
+          <SettingsDropdown
+            id="openai-codex-image-service"
             items={imageServiceOptions}
             selectedId={imageService}
+            disabled={imageSettingsDisabled}
             onSelect={id => {
-              imageServiceTrigger.current?.focus({ preventScroll: true });
-              setImageServiceMenuOpen(false);
               if (id === "subscription" || id === "api-key") {
-                if (id !== imageService) {
-                  setImageApiKey("");
-                  void updateImageTool({ imageGenerationService: id });
-                }
+                setImageApiKey("");
+                void updateImageTool({ imageGenerationService: id });
               }
             }}
-            portal
-            autoFocus
-            minWidthFromAnchor
-            anchor={
-              <button
-                ref={imageServiceTrigger}
-                type="button"
-                aria-haspopup="menu"
-                aria-labelledby="openai-codex-image-service-label openai-codex-image-service-value"
-                aria-expanded={imageServiceMenuOpen && !imageSettingsDisabled}
-                disabled={imageSettingsDisabled}
-                style={{ ...buttonStyle, display: "inline-flex", gap: 6, alignItems: "center" }}
-                onClick={() => setImageServiceMenuOpen(open => !open)}
-              >
-                <span id="openai-codex-image-service-value">{imageServiceOptions.find(option => option.id === imageService)?.label}</span>
-                <IconChevronDownOutlineRegular aria-hidden="true" />
-              </button>
-            }
           />
         </div>
         {imageService === "api-key" && (
@@ -1378,7 +1259,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
             <span style={statusStyle}>{t("shareImagegen")}</span>
             <span style={bodyStyle}>{t("shareImagegenHint")}</span>
           </span>
-          <PreferenceToggle
+          <Switch
             label={t("shareImagegen")}
             disabled={imageTools === undefined || imageToolsBusy}
             checked={imageTools?.shareImagegenWithOtherModels ?? false}
@@ -1398,34 +1279,30 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
         </div>
         <div style={toggleRowStyle}>
           <div style={toggleCopyStyle}>
-            <label htmlFor="openai-codex-reasoning-summary" style={statusStyle}>
+            <label id="openai-codex-reasoning-summary-label" htmlFor="openai-codex-reasoning-summary" style={statusStyle}>
               {t("reasoningSummary")}
             </label>
             <p id="openai-codex-reasoning-summary-hint" style={bodyStyle}>
               {t("reasoningSummaryHint")}
             </p>
           </div>
-          <select
+          <SettingsDropdown
             id="openai-codex-reasoning-summary"
-            aria-describedby="openai-codex-reasoning-summary-hint"
-            value={responseApi?.reasoningSummary ?? DEFAULT_REASONING_SUMMARY}
+            items={REASONING_SUMMARIES.map(summary => ({ id: summary, label: t(`reasoningSummary.${summary}`) }))}
+            selectedId={responseApi?.reasoningSummary ?? DEFAULT_REASONING_SUMMARY}
             disabled={responseApi === undefined || responseApiBusy}
-            style={{ ...numberInputStyle, width: "auto" }}
-            onChange={(event) => {
-              const reasoningSummary = event.currentTarget.value;
+            describedBy="openai-codex-reasoning-summary-hint"
+            onSelect={reasoningSummary => {
               if (isReasoningSummary(reasoningSummary)) void updateResponseApi({ reasoningSummary });
-            }}>
-            {REASONING_SUMMARIES.map((summary) => (
-              <option key={summary} value={summary}>{t(`reasoningSummary.${summary}`)}</option>
-            ))}
-          </select>
+            }}
+          />
         </div>
         <div style={toggleRowStyle}>
           <span style={toggleCopyStyle}>
             <span style={statusStyle}>{t("nativeCompaction")}</span>
             <span style={bodyStyle}>{t("nativeCompactionHint")}</span>
           </span>
-          <PreferenceToggle
+          <Switch
             label={t("nativeCompaction")}
             disabled={responseApi === undefined || responseApiBusy}
             checked={responseApi?.useNativeCompaction ?? false}
@@ -1448,7 +1325,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
             <span style={statusStyle}>{t("fastModeDefault")}</span>
             <span style={bodyStyle}>{t("fastModeDefaultHint")}</span>
           </span>
-          <PreferenceToggle
+          <Switch
             label={t("fastModeDefault")}
             disabled={fastMode === undefined || fastModeBusy}
             checked={fastMode?.fastModeDefault ?? false}

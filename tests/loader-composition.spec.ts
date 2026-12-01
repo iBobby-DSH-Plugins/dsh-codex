@@ -33,6 +33,12 @@ describe('OpenAI Codex real composition', () => {
     vi.stubGlobal('fetch', async (input: URL | Request | string) => {
       const reply = remoteModelReply(input)
       if (reply === undefined) throw new Error(`Unexpected catalog request: ${input}`)
+      if (String(input).includes('/backend-api/codex/models')) {
+        const { models } = await reply.json() as { models: unknown[] }
+        return Response.json({
+          models: [...models, ...['gpt-6-luna', 'daybreak-preview'].map(slug => ({ slug, visibility: 'list' }))],
+        })
+      }
       return reply
     })
     const configPath = join(root, 'cordis.yml')
@@ -82,15 +88,27 @@ describe('OpenAI Codex real composition', () => {
 
     expect(ctx.llm.listProviders()).toEqual([{ id: 'openai-codex', name: 'OpenAI Codex' }])
     const models = await ctx.llm.listModels('openai-codex')
-    expect(models.map(model => model.id)).toEqual(['gpt-5.6-luna', 'gpt-5.6-terra'])
+    expect(models.map(model => model.id)).toEqual(['gpt-5.6-terra', 'gpt-5.6-luna'])
     await expect(ctx.llm.resolveModelInfo('openai-codex', 'gpt-5.6-luna')).resolves.toMatchObject({
       context: { contextWindow: 512_000 },
     })
 
     const entry = [...ctx.loader.entries()].find(candidate => candidate.options.name === 'dsh-codex')
     if (entry === undefined) throw new Error('OpenAI Codex Loader entry missing')
-    if (entry.fiber === undefined) throw new Error('OpenAI Codex plugin fiber missing')
-    await entry.fiber.dispose()
+    const fiber = entry.fiber
+    if (fiber === undefined) throw new Error('OpenAI Codex plugin fiber missing')
+    const config = entry.options.config as OpenAICodex.Config
+    await entry.update({ config: { ...config, automaticModelSelection: true } })
+    expect(entry.fiber).toBe(fiber)
+    expect(ctx.openAICodex.modelCatalogSettings().automaticModelSelection).toBe(true)
+    const automatic = await ctx.llm.listModels('openai-codex')
+    expect(automatic.map(model => model.id)).toEqual(['gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'daybreak-preview'])
+    await expect(ctx.llm.resolveModelInfo('openai-codex', 'gpt-5.6-luna')).resolves.toMatchObject({
+      context: { contextWindow: 512_000 },
+    })
+    await entry.update({ config: { ...config, automaticModelSelection: false } })
+    expect((await ctx.llm.listModels('openai-codex')).map(model => model.id)).toEqual(models.map(model => model.id))
+    await fiber.dispose()
     expect(ctx.llm.listProviders()).toEqual([])
   })
 })

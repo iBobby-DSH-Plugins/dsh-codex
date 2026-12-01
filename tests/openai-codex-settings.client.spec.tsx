@@ -9,27 +9,37 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import type { Menu } from "@deepseek-ai/dsh-client-ui-primitives";
+import type { Button, Menu, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import { OpenAICodexSettings } from "../src/client/OpenAICodexSettings.tsx";
 import { en } from "../src/client/locales.ts";
 import type { OpenAICodexSettingsKey } from "../src/client/locales.ts";
 
-// The production Client resolves this module from the DSH shell's static table.
-vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
-  IconChevronDownOutlineRegular: () => null,
-  Menu: ({ anchor, open, items, onSelect }: ComponentProps<typeof Menu>) => (
-    <>
-      {anchor}
-      {open && <div role="menu">
-        {items?.map(item => "id" in item && "label" in item && (
-          <button key={item.id} type="button" role="menuitem" onClick={() => onSelect?.(item.id)}>
-            {item.label}
-          </button>
-        ))}
-      </div>}
-    </>
-  ),
-}));
+// The DSH shell supplies its prebundled primitives to the production Client.
+vi.mock("@deepseek-ai/dsh-client-ui-primitives", async () => {
+  const { forwardRef } = await import("react");
+  return {
+    Button: forwardRef<HTMLButtonElement, ComponentProps<typeof Button>>(
+      ({ variant: _variant, ...props }, ref) => <button ref={ref} type="button" {...props} />,
+    ),
+    IconChevronDownOutlineRegular: () => null,
+    Switch: ({ checked, label, disabled, onChange }: ComponentProps<typeof Switch>) => (
+      <button type="button" role="switch" aria-checked={checked} aria-label={label}
+        disabled={disabled} onClick={() => onChange(!checked)} />
+    ),
+    Menu: ({ anchor, open, items, onSelect }: ComponentProps<typeof Menu>) => (
+      <>
+        {anchor}
+        {open && <div role="menu">
+          {items?.map(item => "id" in item && "label" in item && (
+            <button key={item.id} type="button" role="menuitem" onClick={() => onSelect?.(item.id)}>
+              {item.label}
+            </button>
+          ))}
+        </div>}
+      </>
+    ),
+  };
+});
 
 function t(
   key: OpenAICodexSettingsKey,
@@ -61,6 +71,7 @@ describe("OpenAI Codex settings model catalog", () => {
       { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", contextWindow: 272_000 },
     ];
     let selected = availableModels.map((model) => model.id);
+    let automaticModelSelection = false;
     let contextWindow: number | null = null;
     let imageTools = {
       shareImagegenWithOtherModels: true,
@@ -136,13 +147,14 @@ describe("OpenAI Codex settings model catalog", () => {
           if (init?.method === "POST") {
             const patch = JSON.parse(String(init.body));
             if (patch.models !== undefined) selected = patch.models;
+            if (patch.automaticModelSelection !== undefined) automaticModelSelection = patch.automaticModelSelection;
             if (patch.modelContextWindow !== undefined) contextWindow = patch.modelContextWindow.tokens;
           }
           return json({ availableModels: availableModels.map(model => ({
             ...model,
             defaultContextWindow: model.contextWindow,
             contextWindow: model.id === "gpt-5.6-luna" && contextWindow !== null ? contextWindow : model.contextWindow,
-          })), models: selected });
+          })), automaticModelSelection, models: automaticModelSelection ? availableModels.map(model => model.id) : selected });
         }
         throw new Error(`unexpected settings request: ${path}`);
       }
@@ -150,12 +162,14 @@ describe("OpenAI Codex settings model catalog", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<OpenAICodexSettings t={t} />);
-    const summary = screen.getByRole<HTMLSelectElement>("combobox", { name: en.reasoningSummary });
+    const summary = screen.getByRole<HTMLButtonElement>("button", { name: /Reasoning summary Auto/iu });
     await waitFor(() => expect(summary.disabled).toBe(false));
-    expect([...summary.options].map(option => option.text)).toEqual(["Auto", "Concise", "Detailed", "None"]);
-    expect(summary.value).toBe("auto");
-    fireEvent.change(summary, { target: { value: "detailed" } });
-    await waitFor(() => expect(summary.value).toBe("detailed"));
+    fireEvent.click(summary);
+    expect((await screen.findAllByRole("menuitem")).map(option => option.textContent)).toEqual([
+      "Auto", "Concise", "Detailed", "None",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Detailed" }));
+    await waitFor(() => expect(summary.textContent).toContain("Detailed"));
     expect(fetchMock).toHaveBeenCalledWith(
       "/plugins/dsh-openai-codex/response-api",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ reasoningSummary: "detailed" }) }),
@@ -184,6 +198,16 @@ describe("OpenAI Codex settings model catalog", () => {
       models: ["gpt-5.6-sol"],
     });
 
+    const automatic = screen.getByRole<HTMLButtonElement>("switch", { name: en.modelCatalogAutomatic });
+    expect(automatic.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(automatic);
+    await waitFor(() => {
+      expect(automatic.getAttribute("aria-checked")).toBe("true");
+      expect(luna.getAttribute("aria-checked")).toBe("true");
+      expect(luna.disabled).toBe(true);
+      expect(sol.disabled).toBe(true);
+    });
+
     const capacity = screen.getByRole<HTMLInputElement>("textbox", { name: /GPT-5\.6 Luna context window/u });
     expect(capacity.placeholder).toBe("272");
     fireEvent.change(capacity, { target: { value: "512" } });
@@ -197,16 +221,28 @@ describe("OpenAI Codex settings model catalog", () => {
     expect(contextWindow).toBeNull();
     expect(screen.getByText(en.modelWindowHint)).toBeDefined();
 
-    const imageModel = await screen.findByRole<HTMLSelectElement>("combobox", {
-      name: en.imageGenerationModel,
+    fireEvent.click(automatic);
+    await waitFor(() => {
+      expect(automatic.getAttribute("aria-checked")).toBe("false");
+      expect(luna.getAttribute("aria-checked")).toBe("false");
+      expect(luna.disabled).toBe(false);
+      expect(sol.disabled).toBe(false);
     });
-    expect(imageModel.value).toBe("gpt-image-2");
-    fireEvent.change(imageModel, {
-      target: { value: "gpt-image-2.5-sunburst" },
+
+    const imageModel = await screen.findByRole<HTMLButtonElement>("button", {
+      name: new RegExp(en.imageGenerationModel, "u"),
     });
+    await waitFor(() => expect(imageModel.disabled).toBe(false));
+    expect(imageModel.textContent).toBe("GPT Image 2 (Codex default)");
+    fireEvent.click(imageModel);
+    expect((await screen.findAllByRole("menuitem")).map(option => option.textContent)).toEqual([
+      "GPT Image 2 (Codex default)", "GPT Image 2.5 Sunburst", "GPT Image 2.5 Flare",
+      "GPT Image 2.6 Sunburst", "GPT Image 2.6 Flare", en.imageModelCustom,
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "GPT Image 2.5 Sunburst" }));
     await waitFor(() => {
       expect(imageTools.imageGenerationModel).toBe("gpt-image-2.5-sunburst");
-      expect(imageModel.value).toBe("gpt-image-2.5-sunburst");
+      expect(imageModel.textContent).toBe("GPT Image 2.5 Sunburst");
     });
     const imageModelPost = fetchMock.mock.calls.find(
       ([input, init]) =>
@@ -215,11 +251,8 @@ describe("OpenAI Codex settings model catalog", () => {
     expect(JSON.parse(String(imageModelPost?.[1]?.body))).toEqual({
       imageGenerationModel: "gpt-image-2.5-sunburst",
     });
-    expect(Array.from(imageModel.options, option => option.value)).toEqual([
-      "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
-      "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", ":custom",
-    ]);
-    fireEvent.change(imageModel, { target: { value: ":custom" } });
+    fireEvent.click(imageModel);
+    fireEvent.click(await screen.findByRole("menuitem", { name: en.imageModelCustom }));
     const customModel = screen.getByRole("textbox", { name: en.imageModelSlug });
     expect(screen.getByRole<HTMLButtonElement>("button", { name: en.imageSave }).disabled).toBe(true);
     fireEvent.change(customModel, { target: { value: "gpt-image-custom" } });
@@ -236,15 +269,21 @@ describe("OpenAI Codex settings model catalog", () => {
       expect(keyInput.placeholder).toBe("sk-te**********1234");
     });
 
-    const scopedProxy = await screen.findByRole<HTMLButtonElement>("radio", {
-      name: en.proxyModeScoped,
+    const proxyScope = await screen.findByRole<HTMLButtonElement>("button", {
+      name: `${en.proxyMode} ${en.proxyModeOff}`,
     });
-    expect(scopedProxy.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(scopedProxy);
+    await waitFor(() => expect(proxyScope.disabled).toBe(false));
+    fireEvent.click(proxyScope);
+    expect((await screen.findAllByRole("menuitem")).map(option => option.textContent)).toEqual([
+      en.proxyModeOff, en.proxyModeScoped, en.proxyModeGlobal,
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: en.proxyModeScoped }));
     await waitFor(() => {
       expect(proxy.proxyMode).toBe("scoped");
-      expect(scopedProxy.getAttribute("aria-checked")).toBe("true");
+      expect(proxyScope.textContent).toBe(en.proxyModeScoped);
+      expect(screen.getByText(en.proxyModeScopedHint)).toBeDefined();
     });
+    expect(screen.queryByText(en.proxySaved)).toBeNull();
     const proxyUrl = screen.getByRole<HTMLInputElement>("textbox", {
       name: en.proxyUrl,
     });
@@ -255,6 +294,7 @@ describe("OpenAI Codex settings model catalog", () => {
     await waitFor(() => {
       expect(proxy.proxyUrl).toBe("http://127.0.0.1:7890");
     });
+    expect(await screen.findByText(en.proxySaved)).toBeDefined();
     const proxyPosts = fetchMock.mock.calls.filter(
       ([input, init]) =>
         String(input).endsWith("/proxy") && init?.method === "POST"

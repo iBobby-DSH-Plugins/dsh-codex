@@ -24,7 +24,7 @@ import {
 } from "./adapter.ts";
 import { registerOpenAICodexAuthRoutes } from "./auth-routes.ts";
 import { imagegenTool } from "./imagegen.ts";
-import { DEFAULT_SEARCH_PREFERENCES, ImageToolPolicy } from "./tool-policy.ts";
+import { DEFAULT_AUTOMATIC_MODEL_SELECTION, DEFAULT_SEARCH_PREFERENCES, ImageToolPolicy } from "./tool-policy.ts";
 import { FastModeRegistry } from "./fast-mode.ts";
 import { webRunTool } from "./web-run.ts";
 import { installWebRunPolicy } from "./web-run-policy.ts";
@@ -176,6 +176,8 @@ export interface Config {
   credentialFile?: string;
   /** Model ids advertised by the provider; omitted to advertise the full catalog. */
   models?: string[];
+  /** Automatically show the newest model in each managed GPT family. */
+  automaticModelSelection?: boolean;
   /** Client-side model context capacity in tokens; omitted to keep provider defaults. */
   contextWindow?: number | null;
   /** Per-model context capacities in tokens. */
@@ -216,6 +218,7 @@ const modelContextWindowsSchema: z<ModelContextWindows, ModelContextWindows, "vo
 export const Config = z.object({
   credentialFile: z.union([z.const(undefined), z.string()]),
   models: z.union([z.const(undefined), z.array(z.string())]).volatile(),
+  automaticModelSelection: z.boolean().default(DEFAULT_AUTOMATIC_MODEL_SELECTION).volatile(),
   contextWindow: z.union([
     z.const(null),
     z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
@@ -281,6 +284,7 @@ export function apply(ctx: Context, config: Config): void {
   };
   const livePreferences = () => ({
     models: liveValue(config.models, undefined),
+    automaticModelSelection: liveValue(config.automaticModelSelection, DEFAULT_AUTOMATIC_MODEL_SELECTION),
     contextWindow: liveValue(config.contextWindow, null),
     modelContextWindows: liveValue(config.modelContextWindows, undefined),
     useCodexSearch: liveValue(config.useCodexSearch, DEFAULT_SEARCH_PREFERENCES.useCodexSearch),

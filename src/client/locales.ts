@@ -82,6 +82,8 @@ export const en = {
   modelCatalog: "Models shown in the selector",
   modelCatalogIntro:
     "Choose which Codex models appear in model selectors. Existing conversations can continue using a hidden model.",
+  modelCatalogAutomatic: "Automatic",
+  modelCatalogAutomaticHint: "Show only the latest GPT model in each Astra, Sol, Terra, and Luna family, plus all other models.",
   modelCatalogSettingsFailed: "Model selector settings could not be saved.",
   modelCatalogLoadFailed: "Could not load the Codex model catalog.",
   modelCatalogEmpty: "No models are available from the Codex catalog.",
@@ -222,6 +224,8 @@ export const zh: { [Key in OpenAICodexSettingsKey]: string } = {
   modelCatalog: "模型选择器中显示的模型",
   modelCatalogIntro:
     "选择要在模型选择器中显示的 Codex 模型；隐藏模型后，已有会话仍可继续使用。",
+  modelCatalogAutomatic: "自动",
+  modelCatalogAutomaticHint: "Astra、Sol、Terra 和 Luna 系列的 GPT 模型各显示最新版本，其他模型全部显示。",
   modelCatalogSettingsFailed: "无法保存模型选择器设置。",
   modelCatalogLoadFailed: "无法加载 Codex 模型目录。",
   modelCatalogEmpty: "暂时无法从 Codex 目录获取可用模型。",

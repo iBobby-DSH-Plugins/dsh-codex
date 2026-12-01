@@ -119,6 +119,7 @@ describe("ImageToolPolicy", () => {
     context = attach(policy);
 
     expect(policy.modelCatalogSnapshot()).toEqual({
+      automaticModelSelection: false,
       availableModels: [
         { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", contextWindow: 272_000, defaultContextWindow: 272_000 },
         { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", contextWindow: 272_000, defaultContextWindow: 272_000 },
@@ -129,6 +130,30 @@ describe("ImageToolPolicy", () => {
 
     await policy.updateModelCatalog({ models: ["gpt-5.6-sol"] });
     expect(policy.modelCatalogSnapshot().models).toEqual(["gpt-5.6-sol"]);
+  });
+
+  it("automatically selects the latest catalog model in each managed GPT family and preserves manual choices", async () => {
+    const entries = (...ids: string[]) => ids.map(id => ({ id, name: id, contextWindow: 300_000 }));
+    let catalog = entries(
+      "gpt-6.2-astra", "gpt-6.10-astra", "gpt-6-sol", "gpt-6.1-sol",
+      "gpt-6.1-terra", "gpt-6-terra", "gpt-5.6-luna", "gpt-6-luna",
+      "daybreak-preview", "gpt-5.5", "gpt-6-nova", "gpt-6-sol-preview"
+    );
+    const policy = new ImageToolPolicy({ models: ["gpt-6-sol"] }, () => catalog);
+    context = attach(policy);
+
+    const automatic = await policy.updateModelCatalog({ automaticModelSelection: true });
+    expect(automatic.automaticModelSelection).toBe(true);
+    expect(automatic.models).toEqual([
+      "gpt-6.10-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna",
+      "daybreak-preview", "gpt-5.5", "gpt-6-nova", "gpt-6-sol-preview",
+    ]);
+    await expect(policy.updateModelCatalog({ models: [] })).rejects.toThrow("managed automatically");
+
+    catalog = [...catalog, ...entries("gpt-7-luna")];
+    expect(policy.modelCatalogSnapshot().models).not.toContain("gpt-6-luna");
+    expect(policy.modelCatalogSnapshot().models).toContain("gpt-7-luna");
+    expect((await policy.updateModelCatalog({ automaticModelSelection: false })).models).toEqual(["gpt-6-sol"]);
   });
 
   it("persists concurrent model capacity overrides and clears an individual value", async () => {

@@ -43,6 +43,26 @@ const numericVersion = /^\d+(?:\.\d+)*$/u;
 const versionedGptSlug = /^gpt-(\d+(?:\.\d+)*)-([a-z]+)$/u;
 const gptFamilyOrder = ["astra", "sol", "terra", "luna"];
 
+export function automaticModelIds(models: readonly { id: string }[]): string[] {
+  const newest = new Map<string, { id: string; version: string }>();
+  const selected = new Set<string>();
+  for (const { id } of models) {
+    const match = versionedGptSlug.exec(id);
+    if (match === null || !gptFamilyOrder.includes(match[2]!)) {
+      selected.add(id);
+      continue;
+    }
+    const version = match[1]!;
+    const family = match[2]!;
+    const previous = newest.get(family);
+    if (previous === undefined || slugOrder.compare(version, previous.version) > 0) {
+      newest.set(family, { id, version });
+    }
+  }
+  for (const { id } of newest.values()) selected.add(id);
+  return models.filter(model => selected.has(model.id)).map(model => model.id);
+}
+
 function descendingSlug(left: OpenAICodexModel, right: OpenAICodexModel): number {
   return slugOrder.compare(right.id, left.id);
 }

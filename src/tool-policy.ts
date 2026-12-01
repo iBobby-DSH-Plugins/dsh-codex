@@ -11,6 +11,7 @@ import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL } from "./image-model.ts";
 import type { ImageGenerationService } from "./image-model.ts";
 import { DEFAULT_REASONING_SUMMARY } from "./reasoning-summary.ts";
 import type { ReasoningSummary } from "./reasoning-summary.ts";
+import { automaticModelIds } from "./model-catalog.ts";
 
 /** User-controlled image-tool integration. */
 export interface ImageToolPreferences {
@@ -47,6 +48,7 @@ export interface ModelCatalogEntry {
 /** Live subset advertised through dsh model discovery. */
 export interface ModelCatalogPreferences {
   models: string[];
+  automaticModelSelection: boolean;
   modelContextWindow?: { id: string; tokens: number | null };
 }
 
@@ -69,11 +71,13 @@ interface OpenAICodexPreferences
     ContextWindowPreferences,
     FastModePreferences,
     ProxyPreferences {
+  automaticModelSelection: boolean;
   models?: string[] | undefined;
   modelContextWindows?: Record<string, number | null> | undefined;
 }
 
 const DEFAULT_MODEL_WINDOWS: Readonly<Record<string, number | null>> = Object.freeze({});
+export const DEFAULT_AUTOMATIC_MODEL_SELECTION = false;
 
 /** Defaults keep generic vision-model interoperability enabled. */
 export const DEFAULT_IMAGE_TOOL_PREFERENCES: ImageToolPreferences = {
@@ -107,7 +111,7 @@ export class ImageToolPolicy {
   private current: OpenAICodexPreferences;
   private persist: ((patch: Partial<OpenAICodexPreferences>) => Promise<void>) | undefined;
   private readonly proxyWatchers = new Set<() => void>();
-  private windowUpdates = Promise.resolve();
+  private modelCatalogUpdates = Promise.resolve();
   private readonly resolveModelCatalog: () => readonly ModelCatalogEntry[];
 
   private get modelCatalog(): readonly ModelCatalogEntry[] {
@@ -131,6 +135,7 @@ export class ImageToolPolicy {
       ...DEFAULT_CONTEXT_WINDOW_PREFERENCES,
       ...DEFAULT_FAST_MODE_PREFERENCES,
       ...DEFAULT_PROXY_PREFERENCES,
+      automaticModelSelection: DEFAULT_AUTOMATIC_MODEL_SELECTION,
       ...base,
       models: base.models === undefined ? undefined : [...base.models],
     };
@@ -267,44 +272,46 @@ export class ImageToolPolicy {
     const catalog = this.modelCatalog;
     const windows = this.modelContextWindows();
     return {
+      automaticModelSelection: this.current.automaticModelSelection,
       availableModels: catalog.map((model) => ({
         ...model,
         defaultContextWindow: this.current.contextWindow ?? model.contextWindow,
         contextWindow: (Object.hasOwn(windows, model.id) ? windows[model.id] : undefined)
           ?? this.current.contextWindow ?? model.contextWindow,
       })),
-      models: this.current.models === undefined ? catalog.map(model => model.id) : this.normalizeModels(this.current.models),
+      models: this.current.automaticModelSelection
+        ? automaticModelIds(catalog)
+        : this.current.models === undefined ? catalog.map(model => model.id) : this.normalizeModels(this.current.models),
     };
   }
 
   /** Persist the model subset advertised by this provider. */
-  async updateModelCatalog(
+  updateModelCatalog(
     patch: Partial<ModelCatalogPreferences>
   ): Promise<ModelCatalogSettings> {
-    const window = patch.modelContextWindow;
-    if (window !== undefined) {
-      const update = this.windowUpdates.then(async () => {
+    const update = this.modelCatalogUpdates.then(async () => {
+      const { automaticModelSelection, models, modelContextWindow: window } = patch;
+      if (models !== undefined && (automaticModelSelection ?? this.current.automaticModelSelection)) {
+        throw new Error("Model selection is managed automatically");
+      }
+      const preferences: Partial<OpenAICodexPreferences> = {};
+      if (automaticModelSelection !== undefined) preferences.automaticModelSelection = automaticModelSelection;
+      if (models !== undefined) {
+        const availableIds = new Set(this.modelCatalog.map(model => model.id));
+        const unavailableSelections = new Set(this.current.models?.filter(id => !availableIds.has(id)));
+        preferences.models = [...this.normalizeModels(models), ...unavailableSelections];
+      }
+      if (window !== undefined) {
         if (!this.modelCatalog.some(model => model.id === window.id)) {
           throw new Error("Model is unavailable in the Codex catalog");
         }
-        const windows = { ...this.modelContextWindows(), [window.id]: window.tokens };
-        await this.commit({ modelContextWindows: windows });
-      });
-      this.windowUpdates = update.catch(() => undefined);
-      await update;
-    }
-    if (patch.models === undefined) return this.modelCatalogSnapshot();
-    const availableIds = new Set(this.modelCatalog.map((model) => model.id));
-    const unavailableSelections = [
-      ...new Set(this.current.models?.filter((id) => !availableIds.has(id))),
-    ];
-    await this.commit({
-      models: [
-        ...this.normalizeModels(patch.models),
-        ...unavailableSelections,
-      ],
+        preferences.modelContextWindows = { ...this.modelContextWindows(), [window.id]: window.tokens };
+      }
+      if (Object.keys(preferences).length > 0) await this.commit(preferences);
+      return this.modelCatalogSnapshot();
     });
-    return this.modelCatalogSnapshot();
+    this.modelCatalogUpdates = update.then(() => undefined, () => undefined);
+    return update;
   }
 
   /** Enforce imagegen's cross-provider toggle at execution time. */

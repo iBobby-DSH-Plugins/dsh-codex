@@ -753,10 +753,15 @@ function contextWindowPatch(
 function modelCatalogPatch(
   value: Record<string, unknown>
 ): Partial<ModelCatalogPreferences> {
-  if (Object.keys(value).some((key) => key !== "models" && key !== "modelContextWindow")) {
+  if (Object.keys(value).some((key) => key !== "models" && key !== "modelContextWindow" && key !== "automaticModelSelection")) {
     throw new TypeError("request contains an unknown model setting");
   }
   const patch: Partial<ModelCatalogPreferences> = {};
+  const automatic = value["automaticModelSelection"];
+  if (automatic !== undefined) {
+    if (typeof automatic !== "boolean") throw new TypeError("automaticModelSelection must be a boolean");
+    patch.automaticModelSelection = automatic;
+  }
   const models = value["models"];
   if (models !== undefined) {
     if (!Array.isArray(models) || models.some((model) => typeof model !== "string")) {

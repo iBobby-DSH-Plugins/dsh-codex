@@ -67,6 +67,8 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 默认情况下，模型选择器会展示完整的 `openai-codex` 目录。打开 **设置 → OpenAI Codex**，通过模型复选框选择需要显示的条目。该选择实时生效并持久保存；修改后 dsh 会刷新 Web 与 TUI 的模型目录。
 
+开启 **自动** 后，Astra、Sol、Terra 和 Luna 系列的 GPT 模型各显示最新版本，其他模型全部显示。关闭后恢复原来的手动选择。
+
 也可以在 `llm-openai-codex` 条目上通过 `models` 设置初始子集，并保持提供方原有顺序：
 
 ```yaml

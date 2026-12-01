@@ -61,6 +61,7 @@ export interface OpenAICodexServiceOptions
   onAccountChanged?: () => void;
   settingsNamespace?: string;
   models?: string[] | undefined;
+  automaticModelSelection?: boolean;
   modelContextWindows?: Record<string, number | null> | undefined;
   useCodexSearch?: boolean;
   modelCatalog: readonly ModelCatalogEntry[] | (() => readonly ModelCatalogEntry[]);
