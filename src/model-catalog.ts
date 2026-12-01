@@ -40,6 +40,8 @@ function positiveInteger(value: unknown): value is number {
 
 const slugOrder = new Intl.Collator("en", { numeric: true });
 const numericVersion = /^\d+(?:\.\d+)*$/u;
+const versionedGptSlug = /^gpt-(\d+(?:\.\d+)*)-([a-z]+)$/u;
+const gptFamilyOrder = ["astra", "sol", "terra", "luna"];
 
 function descendingSlug(left: OpenAICodexModel, right: OpenAICodexModel): number {
   return slugOrder.compare(right.id, left.id);
@@ -67,12 +69,30 @@ function orderModels(models: readonly OpenAICodexModel[]): OpenAICodexModel[] {
     slugOrder.compare(right.version, left.version) || slugOrder.compare(left.model.id, right.model.id)
   ).map(entry => entry.model);
   const leading = new Set([...featured, ...daybreak]);
-  const remaining = models.filter(model => !leading.has(model)).sort(descendingSlug);
-  return [...featured, ...daybreak.sort(descendingSlug), ...remaining];
+  const versioned: { model: OpenAICodexModel; version: string; rank: number }[] = [];
+  const other: OpenAICodexModel[] = [];
+  for (const model of models) {
+    if (leading.has(model)) continue;
+    const match = versionedGptSlug.exec(model.id);
+    if (match === null) {
+      other.push(model);
+      continue;
+    }
+    const rank = gptFamilyOrder.indexOf(match[2]!);
+    versioned.push({ model, version: match[1]!, rank: rank < 0 ? gptFamilyOrder.length : rank });
+  }
+  versioned.sort((left, right) => slugOrder.compare(right.version, left.version) ||
+    left.rank - right.rank || descendingSlug(left.model, right.model));
+  return [
+    ...featured,
+    ...daybreak.sort(descendingSlug),
+    ...versioned.map(entry => entry.model),
+    ...other.sort(descendingSlug),
+  ];
 }
 
 function displayName(id: string, provided: unknown): string {
-  if (/^(?:daybreak-.+|gpt-\d+(?:\.\d+)*-[a-z]+)$/u.test(id)) {
+  if (versionedGptSlug.test(id) || /^daybreak-.+$/u.test(id)) {
     return id.split("-").map(word => word === "gpt" ? "GPT" : word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
   }
   return typeof provided === "string" && provided.trim() ? provided : id;

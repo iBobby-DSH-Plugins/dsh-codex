@@ -83,7 +83,7 @@ The checkboxes and `models` setting control discovery only. A hidden model alrea
 
 Edit the context window in each row of **Settings → OpenAI Codex → Models shown in the selector**. Enter `512` for 512,000 tokens. Press Enter or leave the field to save. Clear it to restore the default. Terra defaults to 500K, Luna to 300K, and Daybreak, Astra, Sol, and other models to 1M. Existing global `contextWindow` values remain a fallback for rows without a manual override.
 
-The first group contains the newest model in each suffix family, followed by Daybreak models and the remaining models in descending slug order.
+The first group contains the newest model in each suffix family, followed by Daybreak models. Remaining `gpt-version-family` models are grouped by descending version, with Astra, Sol, Terra, and Luna first within each group. Other slugs appear last in descending order.
 
 This mirrors Codex CLI's `model_context_window` concept on the Harness side; no context-window field is sent to the Responses endpoint. The resolved capacity drives dsh's context meter, overflow classification, output-token clamping, and automatic-compaction threshold. A smaller value compacts earlier. A larger value does not increase the backend model's real capacity, so unsupported values can still end in a provider overflow error.
 

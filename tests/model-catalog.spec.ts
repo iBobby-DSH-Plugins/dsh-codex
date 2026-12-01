@@ -11,13 +11,15 @@ function catalog(...slugs: string[]) {
 }
 
 describe("Codex model catalog", () => {
-  it("ranks the newest family members before Daybreak and descending older models", () => {
+  it("ranks newest family members, Daybreak, and then older models by version and family", () => {
     const models = catalog("gpt-5.5", "gpt-6.2-astra", "daybreak-2", "gpt-6-luna",
       "gpt-6.1-terra", "gpt-6.10-astra", "daybreak-10", "gpt-6.2-sol",
-      "gpt-5.6-luna", "gpt-6.1-sol");
+      "gpt-5.6-luna", "gpt-6.1-sol", "gpt-6.1-astra", "gpt-5.6-terra",
+      "gpt-5.6-sol", "gpt-5.6-astra", "gpt-6.2-spark", "gpt-5.6-spark", "z-other");
     expect(models.map(model => model.id)).toEqual([
-      "gpt-6.10-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna",
-      "daybreak-10", "daybreak-2", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-5.6-luna", "gpt-5.5",
+      "gpt-6.10-astra", "gpt-6.2-sol", "gpt-6.2-spark", "gpt-6.1-terra", "gpt-6-luna",
+      "daybreak-10", "daybreak-2", "gpt-6.2-astra", "gpt-6.1-astra", "gpt-6.1-sol",
+      "gpt-5.6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-spark", "z-other", "gpt-5.5",
     ]);
   });
 

@@ -83,7 +83,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 在 **设置 → OpenAI Codex → 模型选择器中显示的模型** 中，可以逐个修改上下文窗口。输入 `512` 表示 512,000 tokens，按 Enter 或离开输入框保存，留空恢复默认。Terra 默认 500K，Luna 默认 300K，Daybreak、Astra、Sol 和其他模型默认 1M。已经配置的全局 `contextWindow` 仍是未设置单模型覆盖值时的兜底。
 
-列表先显示各后缀系列的最新模型，接着显示 Daybreak，最后按 slug 降序显示其他模型。
+列表先显示各后缀系列的最新模型，接着显示 Daybreak。剩余的 `gpt-数字-单词` 型号按版本降序分组，同组依次显示 Astra、Sol、Terra、Luna，再显示其他后缀。其余型号按 slug 降序排在末尾。
 
 该功能在 Harness 一侧对应 Codex CLI 的 `model_context_window` 概念，不会向 Responses 端点发送上下文窗口字段。解析后的容量会直接控制 dsh 的上下文用量分母、溢出判断、输出 token 收缩和自动压缩阈值；较小的值会更早压缩。较大的值不会提高后端模型的真实容量，模型不支持时仍可能返回上下文溢出错误。
 
