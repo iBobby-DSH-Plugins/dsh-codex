@@ -8,14 +8,15 @@ import {
 import type { ProxyPreferences } from "./proxy.ts";
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL } from "./image-model.ts";
-import type { OpenAICodexImageModel } from "./image-model.ts";
+import type { ImageGenerationService } from "./image-model.ts";
 import { DEFAULT_REASONING_SUMMARY } from "./reasoning-summary.ts";
 import type { ReasoningSummary } from "./reasoning-summary.ts";
 
 /** User-controlled image-tool integration. */
 export interface ImageToolPreferences {
   shareImagegenWithOtherModels: boolean;
-  imageGenerationModel: OpenAICodexImageModel;
+  imageGenerationModel: string;
+  imageGenerationService?: ImageGenerationService;
 }
 
 /** Search tool selection when a Codex account is available. */
@@ -78,6 +79,7 @@ const DEFAULT_MODEL_WINDOWS: Readonly<Record<string, number | null>> = Object.fr
 export const DEFAULT_IMAGE_TOOL_PREFERENCES: ImageToolPreferences = {
   shareImagegenWithOtherModels: true,
   imageGenerationModel: DEFAULT_OPENAI_CODEX_IMAGE_MODEL,
+  imageGenerationService: "subscription",
 };
 
 export const DEFAULT_SEARCH_PREFERENCES: SearchPreferences = {
@@ -160,6 +162,7 @@ export class ImageToolPolicy {
     return {
       shareImagegenWithOtherModels: this.current.shareImagegenWithOtherModels,
       imageGenerationModel: this.current.imageGenerationModel,
+      imageGenerationService: this.current.imageGenerationService ?? "subscription",
     };
   }
 

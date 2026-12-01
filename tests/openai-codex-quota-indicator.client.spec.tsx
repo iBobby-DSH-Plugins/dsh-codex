@@ -10,6 +10,9 @@ import { en } from '../src/client/locales.ts'
 import type { OpenAICodexSettingsKey } from '../src/client/locales.ts'
 import { OPENAI_CODEX_USAGE_EVENTS_PATH } from '../src/auth-paths.ts'
 
+// This test only uses the reset formatter from the Settings module.
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({}))
+
 function t(key: OpenAICodexSettingsKey, params: Record<string, unknown> = {}): string {
   return Object.entries(params).reduce(
     (value, [name, replacement]) => value.replace(`{${name}}`, String(replacement)),

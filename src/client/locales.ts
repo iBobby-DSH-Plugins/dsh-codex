@@ -100,11 +100,16 @@ export const en = {
   imageToolsIntro:
     "Configure image generation and share it with other vision models.",
   imageGenerationModel: "Image generation model",
-  imageGenerationModelHint:
-    "Choose the Codex image backend used for new generations and edits. GPT Image 2 remains the official Codex default; the three GPT Image 2.5 routes are available when you opt in.",
+  imageModelCustom: "Custom",
+  imageModelSlug: "Model slug",
+  imageGenerationService: "Generation service",
+  imageSubscription: "ChatGPT subscription",
+  imageApiKeyService: "API Key",
+  imageApiKeyPlaceholder: "Enter an OpenAI API key",
+  imageSave: "Save",
   shareImagegen: "Image generation for other models",
   shareImagegenHint:
-    "Lets non-Codex vision models generate or edit images with your ChatGPT Codex login.",
+    "Lets non-Codex vision models generate or edit images using the selected service.",
   imageToolSettingsFailed: "Image tool settings could not be saved.",
   responseApi: "Responses API",
   responseApiIntro:
@@ -234,11 +239,16 @@ export const zh: { [Key in OpenAICodexSettingsKey]: string } = {
   imageToolsIntro:
     "配置生图功能，并选择是否向其他视觉模型开放。",
   imageGenerationModel: "图片生成模型",
-  imageGenerationModelHint:
-    "选择新生成和编辑所使用的 Codex 图片后端。GPT Image 2 仍是官方 Codex 默认值；可按需选择三个 GPT Image 2.5 路由。",
+  imageModelCustom: "自定义",
+  imageModelSlug: "模型 slug",
+  imageGenerationService: "生成服务",
+  imageSubscription: "ChatGPT 订阅",
+  imageApiKeyService: "API Key",
+  imageApiKeyPlaceholder: "输入 OpenAI API Key",
+  imageSave: "保存",
   shareImagegen: "允许其他模型使用生图",
   shareImagegenHint:
-    "允许非 Codex 视觉模型通过你的 ChatGPT Codex 登录生成或编辑图片。",
+    "允许非 Codex 视觉模型通过选定的服务生成或编辑图片。",
   imageToolSettingsFailed: "无法保存图片工具设置。",
   responseApi: "Responses API",
   responseApiIntro:

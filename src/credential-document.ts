@@ -3,7 +3,12 @@ import type { OAuthCredential } from '@earendil-works/pi-ai'
 type JsonObject = Record<string, unknown>
 export interface CredentialDocument {
   credential: OAuthCredential | undefined
+  imageApiKey: string | undefined
   update(value: OAuthCredential | undefined): JsonObject
+}
+
+export function isImageApiKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[\x21-\x7e]{10,512}$/u.test(value)
 }
 
 function object(value: unknown): value is JsonObject {
@@ -24,7 +29,16 @@ export function decodeCredentialDocument(text: string): CredentialDocument {
   try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')) }
   catch { throw new Error('openai-codex: credential file is not valid JSON') }
   if (!object(parsed)) throw new Error('openai-codex: credential file must contain an object')
-  const root = parsed
+  const { imageApiKey, ...root } = parsed
+  if (imageApiKey !== undefined && !isImageApiKey(imageApiKey))
+    throw new Error('openai-codex: invalid image API key')
+  if (root.version === 1 && root.credential === null && Object.keys(root).length === 2) {
+    return {
+      credential: undefined,
+      imageApiKey,
+      update: credential => ({ ...parsed, credential: credential ?? null }),
+    }
+  }
   const matches: { kind: string; key?: string; value: JsonObject }[] = []
   if (root.version === 1 && object(root.credential)) matches.push({ kind: 'dsh', key: 'credential', value: root.credential })
   if (object(root.tokens) && ('refresh_token' in root.tokens || root.auth_mode === 'chatgpt'))
@@ -79,6 +93,7 @@ export function decodeCredentialDocument(text: string): CredentialDocument {
   }
   return {
     credential,
+    imageApiKey,
     update(next) {
       if (next && credential && credential.idToken && !next.idToken && next.accountId !== credential.accountId)
         throw new Error('openai-codex: account change requires a new ID token')
@@ -103,6 +118,7 @@ export function decodeCredentialDocument(text: string): CredentialDocument {
       }
       const result = match.key ? { ...root, [match.key]: updated } : updated
       if (match.kind === 'codex') result.last_refresh = new Date().toISOString()
+      if (imageApiKey !== undefined) result.imageApiKey = imageApiKey
       return result
     },
   }

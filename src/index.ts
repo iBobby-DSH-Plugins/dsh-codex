@@ -96,9 +96,10 @@ import { DEFAULT_PROXY_PREFERENCES } from "./proxy.ts";
 import type { OpenAICodexProxyMode } from "./proxy.ts";
 import {
   DEFAULT_OPENAI_CODEX_IMAGE_MODEL,
-  OPENAI_CODEX_IMAGE_MODELS,
+  IMAGE_GENERATION_SERVICES,
+  IMAGE_MODEL_SLUG_PATTERN,
 } from "./image-model.ts";
-import type { OpenAICodexImageModel } from "./image-model.ts";
+import type { ImageGenerationService } from "./image-model.ts";
 
 export { OpenAICodexService } from "./service.ts";
 export type { OpenAICodexServiceOptions } from "./service.ts";
@@ -192,7 +193,8 @@ export interface Config {
   /** Allow non-Codex vision models to call imagegen. */
   shareImagegenWithOtherModels?: boolean;
   /** GPT Image backend used by imagegen. */
-  imageGenerationModel?: OpenAICodexImageModel;
+  imageGenerationModel?: string;
+  imageGenerationService?: ImageGenerationService;
   /** Summary style for new Codex model requests. */
   reasoningSummary?: ReasoningSummary;
   /** Use Codex V2 Responses compaction for Harness compaction calls. */
@@ -233,13 +235,8 @@ export const Config = z.object({
     .min(1)
     .default(DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS),
   shareImagegenWithOtherModels: z.boolean().default(true).volatile(),
-  imageGenerationModel: z
-    .union(OPENAI_CODEX_IMAGE_MODELS.map((model) => model.id) as [
-      OpenAICodexImageModel,
-      ...OpenAICodexImageModel[],
-    ])
-    .default(DEFAULT_OPENAI_CODEX_IMAGE_MODEL)
-    .volatile(),
+  imageGenerationModel: z.string().pattern(IMAGE_MODEL_SLUG_PATTERN).default(DEFAULT_OPENAI_CODEX_IMAGE_MODEL).volatile(),
+  imageGenerationService: z.union(IMAGE_GENERATION_SERVICES).default("subscription").volatile(),
   reasoningSummary: z.union(REASONING_SUMMARIES).default(DEFAULT_REASONING_SUMMARY).volatile(),
   useNativeCompaction: z.boolean().default(false).volatile(),
   fastModeDefault: z.boolean().default(false).volatile(),
@@ -289,6 +286,7 @@ export function apply(ctx: Context, config: Config): void {
     useCodexSearch: liveValue(config.useCodexSearch, DEFAULT_SEARCH_PREFERENCES.useCodexSearch),
     shareImagegenWithOtherModels: liveValue(config.shareImagegenWithOtherModels, true),
     imageGenerationModel: liveValue(config.imageGenerationModel, DEFAULT_OPENAI_CODEX_IMAGE_MODEL),
+    imageGenerationService: liveValue(config.imageGenerationService, "subscription"),
     reasoningSummary: liveValue(config.reasoningSummary, DEFAULT_REASONING_SUMMARY),
     useNativeCompaction: liveValue(config.useNativeCompaction, false),
     fastModeDefault: liveValue(config.fastModeDefault, false),

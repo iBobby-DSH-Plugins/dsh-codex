@@ -69,6 +69,20 @@ describe('OpenAICodexCredentialStore', () => {
     expect(seen[1]).not.toBe('zero')
   })
 
+  it('keeps an image key in the same file through OAuth login, refresh, and logout', async () => {
+    const auth = await store()
+    const key = 'sk-test-image-secret-1234'
+    await auth.saveImageApiKey(key)
+    expect(await auth.read(OPENAI_CODEX_PROVIDER)).toBeUndefined()
+    await auth.modify(OPENAI_CODEX_PROVIDER, async () => credential())
+    await auth.modify(OPENAI_CODEX_PROVIDER, async () => credential('new-access-secret'))
+    const persisted = JSON.parse(await readFile(auth.filename, 'utf8'))
+    expect(persisted).toMatchObject({ imageApiKey: key, credential: { access: 'new-access-secret' } })
+    await auth.delete(OPENAI_CODEX_PROVIDER)
+    expect(await auth.read(OPENAI_CODEX_PROVIDER)).toBeUndefined()
+    expect(await auth.imageApiKeyMask()).toBe('sk-te**********1234')
+  })
+
   it('rejects malformed and over-broad documents without echoing their contents', async () => {
     const auth = await store()
     await writeFile(auth.filename, '{"version":1,"credential":{"type":"oauth","access":"leaked-secret"}}', { mode: 0o600 })

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { IconChevronDownOutlineRegular, Menu } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { OpenAICodexUsage } from "../usage.ts";
 import type {
   FastModePreferences,
@@ -16,8 +17,7 @@ import type {
   OpenAICodexProxyMode,
   ProxyPreferences,
 } from "../proxy.ts";
-import { OPENAI_CODEX_IMAGE_MODELS } from "../image-model.ts";
-import type { OpenAICodexImageModel } from "../image-model.ts";
+import { IMAGE_GENERATION_SERVICES, OPENAI_CODEX_IMAGE_MODELS, isImageModelSlug } from "../image-model.ts";
 import { OPENAI_CODEX_SEARCH_SETTINGS_PATH } from "../auth-paths.ts";
 import { DEFAULT_REASONING_SUMMARY, isReasoningSummary, REASONING_SUMMARIES } from "../reasoning-summary.ts";
 import { subscribeOpenAICodexUsage } from "./usage-events.ts";
@@ -33,6 +33,11 @@ const FAST_MODE_SETTINGS_PATH = "/plugins/dsh-openai-codex/fast-mode-default";
 const PROXY_PATH = "/plugins/dsh-openai-codex/proxy";
 const POLL_INTERVAL_MS = 1_000;
 const USAGE_POLL_INTERVAL_MS = 60_000;
+const CUSTOM_IMAGE_MODEL = ":custom";
+
+interface ImageToolSettings extends ImageToolPreferences {
+  imageApiKeyMask?: string | null;
+}
 
 type AccountStatus =
   | { status: "loading" }
@@ -653,10 +658,24 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | undefined>();
   const [imageTools, setImageTools] = useState<
-    ImageToolPreferences | undefined
+    ImageToolSettings | undefined
   >();
   const [imageToolsBusy, setImageToolsBusy] = useState(false);
   const [imageToolsError, setImageToolsError] = useState<string | undefined>();
+  const [customImageModel, setCustomImageModel] = useState<string | undefined>();
+  const [imageServiceMenuOpen, setImageServiceMenuOpen] = useState(false);
+  const imageServiceTrigger = useRef<HTMLButtonElement>(null);
+  const [imageApiKey, setImageApiKey] = useState("");
+  const imageService = imageTools?.imageGenerationService ?? "subscription";
+  const imageServiceOptions = IMAGE_GENERATION_SERVICES.map(id => ({
+    id,
+    label: t(id === "subscription" ? "imageSubscription" : "imageApiKeyService"),
+  }));
+  const savedImageModel = imageTools?.imageGenerationModel ?? "gpt-image-2";
+  const savedPreset = OPENAI_CODEX_IMAGE_MODELS.some(model => model.id === savedImageModel);
+  const imageModelChoice = customImageModel !== undefined || !savedPreset ? CUSTOM_IMAGE_MODEL : savedImageModel;
+  const customImageSlug = (customImageModel ?? (savedPreset ? "" : savedImageModel)).trim();
+  const imageSettingsDisabled = imageTools === undefined || imageToolsBusy;
   const [responseApi, setResponseApi] = useState<
     ResponseApiPreferences | undefined
   >();
@@ -722,7 +741,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
     );
   }, [t]);
   useEffect(() => {
-    void jsonRequest<ImageToolPreferences>(IMAGE_TOOLS_PATH).then(
+    void jsonRequest<ImageToolSettings>(IMAGE_TOOLS_PATH).then(
       (value) => {
         setImageTools(value);
         setImageToolsError(undefined);
@@ -852,16 +871,18 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
   };
 
   const updateImageTool = async (
-    patch: Partial<ImageToolPreferences>
-  ): Promise<void> => {
+    patch: Partial<ImageToolPreferences> | { imageApiKey: string }
+  ): Promise<boolean> => {
     setImageToolsBusy(true);
     setImageToolsError(undefined);
     try {
       setImageTools(
-        await jsonRequest<ImageToolPreferences>(IMAGE_TOOLS_PATH, "POST", patch)
+        await jsonRequest<ImageToolSettings>(IMAGE_TOOLS_PATH, "POST", patch)
       );
+      return true;
     } catch {
       setImageToolsError(t("imageToolSettingsFailed"));
+      return false;
     } finally {
       setImageToolsBusy(false);
     }
@@ -1240,23 +1261,118 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           <select
             id="openai-codex-image-model"
             aria-label={t("imageGenerationModel")}
-            value={imageTools?.imageGenerationModel ?? "gpt-image-2"}
-            disabled={imageTools === undefined || imageToolsBusy}
+            value={imageModelChoice}
+            disabled={imageSettingsDisabled}
             style={{ ...numberInputStyle, width: "auto" }}
             onChange={(event) => {
-              void updateImageTool({
-                imageGenerationModel: event.currentTarget
-                  .value as OpenAICodexImageModel,
-              });
+              const model = event.currentTarget.value;
+              if (model === CUSTOM_IMAGE_MODEL) {
+                setCustomImageModel(savedPreset ? "" : savedImageModel);
+              } else {
+                void updateImageTool({ imageGenerationModel: model }).then(saved => {
+                  if (saved) setCustomImageModel(undefined);
+                });
+              }
             }}>
             {OPENAI_CODEX_IMAGE_MODELS.map((model) => (
               <option key={model.id} value={model.id}>
                 {model.name}
               </option>
             ))}
+            <option value={CUSTOM_IMAGE_MODEL}>{t("imageModelCustom")}</option>
           </select>
+          {imageModelChoice === CUSTOM_IMAGE_MODEL && (
+            <form style={{ ...rowStyle, justifyContent: "flex-start" }} onSubmit={(event) => {
+              event.preventDefault();
+              if (!isImageModelSlug(customImageSlug)) return;
+              void updateImageTool({ imageGenerationModel: customImageSlug }).then(saved => {
+                if (saved) setCustomImageModel(undefined);
+              });
+            }}>
+              <input
+                type="text"
+                aria-label={t("imageModelSlug")}
+                placeholder={t("imageModelSlug")}
+                autoComplete="off"
+                spellCheck={false}
+                required
+                maxLength={128}
+                style={{ ...numberInputStyle, width: "min(30ch, 100%)" }}
+                disabled={imageSettingsDisabled}
+                value={customImageModel ?? savedImageModel}
+                onChange={event => setCustomImageModel(event.currentTarget.value)}
+              />
+              <button type="submit" style={buttonStyle} disabled={imageSettingsDisabled
+                || !isImageModelSlug(customImageSlug) || customImageSlug === savedImageModel}>
+                {t("imageSave")}
+              </button>
+            </form>
+          )}
         </div>
-        <p style={bodyStyle}>{t("imageGenerationModelHint")}</p>
+        <div style={{ ...rowStyle, justifyContent: "flex-start" }}>
+          <span id="openai-codex-image-service-label" style={statusStyle}>{t("imageGenerationService")}</span>
+          <Menu
+            open={imageServiceMenuOpen && !imageSettingsDisabled}
+            onClose={() => setImageServiceMenuOpen(false)}
+            items={imageServiceOptions}
+            selectedId={imageService}
+            onSelect={id => {
+              imageServiceTrigger.current?.focus({ preventScroll: true });
+              setImageServiceMenuOpen(false);
+              if (id === "subscription" || id === "api-key") {
+                if (id !== imageService) {
+                  setImageApiKey("");
+                  void updateImageTool({ imageGenerationService: id });
+                }
+              }
+            }}
+            portal
+            autoFocus
+            minWidthFromAnchor
+            anchor={
+              <button
+                ref={imageServiceTrigger}
+                type="button"
+                aria-haspopup="menu"
+                aria-labelledby="openai-codex-image-service-label openai-codex-image-service-value"
+                aria-expanded={imageServiceMenuOpen && !imageSettingsDisabled}
+                disabled={imageSettingsDisabled}
+                style={{ ...buttonStyle, display: "inline-flex", gap: 6, alignItems: "center" }}
+                onClick={() => setImageServiceMenuOpen(open => !open)}
+              >
+                <span id="openai-codex-image-service-value">{imageServiceOptions.find(option => option.id === imageService)?.label}</span>
+                <IconChevronDownOutlineRegular aria-hidden="true" />
+              </button>
+            }
+          />
+        </div>
+        {imageService === "api-key" && (
+          <form style={{ ...rowStyle, justifyContent: "flex-start" }} onSubmit={(event) => {
+            event.preventDefault();
+            if (imageApiKey.trim().length < 10) return;
+            void updateImageTool({ imageApiKey: imageApiKey.trim() }).then(saved => {
+              if (saved) setImageApiKey("");
+            });
+          }}>
+            <label htmlFor="openai-codex-image-api-key" style={statusStyle}>{t("imageApiKeyService")}</label>
+            <input
+              id="openai-codex-image-api-key"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              required
+              maxLength={512}
+              placeholder={imageTools?.imageApiKeyMask ?? t("imageApiKeyPlaceholder")}
+              style={{ ...numberInputStyle, width: "min(32ch, 100%)" }}
+              disabled={imageSettingsDisabled}
+              value={imageApiKey}
+              onChange={event => setImageApiKey(event.currentTarget.value)}
+            />
+            <button type="submit" style={buttonStyle} disabled={imageSettingsDisabled || imageApiKey.trim().length < 10}>
+              {t("imageSave")}
+            </button>
+          </form>
+        )}
         <div style={toggleRowStyle}>
           <span style={toggleCopyStyle}>
             <span style={statusStyle}>{t("shareImagegen")}</span>

@@ -8,9 +8,28 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import type { Menu } from "@deepseek-ai/dsh-client-ui-primitives";
 import { OpenAICodexSettings } from "../src/client/OpenAICodexSettings.tsx";
 import { en } from "../src/client/locales.ts";
 import type { OpenAICodexSettingsKey } from "../src/client/locales.ts";
+
+// The production Client resolves this module from the DSH shell's static table.
+vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
+  IconChevronDownOutlineRegular: () => null,
+  Menu: ({ anchor, open, items, onSelect }: ComponentProps<typeof Menu>) => (
+    <>
+      {anchor}
+      {open && <div role="menu">
+        {items?.map(item => "id" in item && "label" in item && (
+          <button key={item.id} type="button" role="menuitem" onClick={() => onSelect?.(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </div>}
+    </>
+  ),
+}));
 
 function t(
   key: OpenAICodexSettingsKey,
@@ -46,6 +65,8 @@ describe("OpenAI Codex settings model catalog", () => {
     let imageTools = {
       shareImagegenWithOtherModels: true,
       imageGenerationModel: "gpt-image-2",
+      imageGenerationService: "subscription",
+      imageApiKeyMask: null as string | null,
     };
     let fastModeDefault = false;
     let useCodexSearch = false;
@@ -73,10 +94,9 @@ describe("OpenAI Codex settings model catalog", () => {
         }
         if (path.endsWith("/image-tools")) {
           if (init?.method === "POST") {
-            imageTools = {
-              ...imageTools,
-              ...(JSON.parse(String(init.body)) as Partial<typeof imageTools>),
-            };
+            const { imageApiKey, ...settings } = JSON.parse(String(init.body));
+            imageTools = { ...imageTools, ...settings };
+            if (imageApiKey) imageTools.imageApiKeyMask = "sk-te**********1234";
           }
           return json(imageTools);
         }
@@ -194,6 +214,26 @@ describe("OpenAI Codex settings model catalog", () => {
     );
     expect(JSON.parse(String(imageModelPost?.[1]?.body))).toEqual({
       imageGenerationModel: "gpt-image-2.5-sunburst",
+    });
+    expect(Array.from(imageModel.options, option => option.value)).toEqual([
+      "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
+      "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", ":custom",
+    ]);
+    fireEvent.change(imageModel, { target: { value: ":custom" } });
+    const customModel = screen.getByRole("textbox", { name: en.imageModelSlug });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: en.imageSave }).disabled).toBe(true);
+    fireEvent.change(customModel, { target: { value: "gpt-image-custom" } });
+    fireEvent.submit(customModel.closest("form")!);
+    await waitFor(() => expect(imageTools.imageGenerationModel).toBe("gpt-image-custom"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Generation service ChatGPT subscription/u }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: en.imageApiKeyService }));
+    const keyInput = await screen.findByLabelText<HTMLInputElement>(en.imageApiKeyService, { selector: "input" });
+    fireEvent.change(keyInput, { target: { value: "sk-test-secret-1234" } });
+    fireEvent.submit(keyInput.closest("form")!);
+    await waitFor(() => {
+      expect(keyInput.value).toBe("");
+      expect(keyInput.placeholder).toBe("sk-te**********1234");
     });
 
     const scopedProxy = await screen.findByRole<HTMLButtonElement>("radio", {

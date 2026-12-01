@@ -42,7 +42,7 @@ import type {
   SearchPreferences,
 } from "./tool-policy.ts";
 import type { ProxyPreferences } from "./proxy.ts";
-import { isOpenAICodexImageModel } from "./image-model.ts";
+import { isImageModelSlug } from "./image-model.ts";
 import { isReasoningSummary } from "./reasoning-summary.ts";
 
 export {
@@ -657,6 +657,7 @@ function imagePreferencePatch(
   const allowed = new Set<keyof ImageToolPreferences>([
     "shareImagegenWithOtherModels",
     "imageGenerationModel",
+    "imageGenerationService",
   ]);
   if (
     Object.keys(value).some(
@@ -674,10 +675,16 @@ function imagePreferencePatch(
   }
 
   if (value["imageGenerationModel"] !== undefined) {
-    if (!isOpenAICodexImageModel(value["imageGenerationModel"])) {
-      throw new TypeError("imageGenerationModel is not a supported image model");
+    if (!isImageModelSlug(value["imageGenerationModel"])) {
+      throw new TypeError("Enter a valid image model slug");
     }
     patch.imageGenerationModel = value["imageGenerationModel"];
+  }
+  const service = value["imageGenerationService"];
+  if (service !== undefined) {
+    if (service !== "subscription" && service !== "api-key")
+      throw new TypeError("Invalid image generation service");
+    patch.imageGenerationService = service;
   }
   return patch;
 }
@@ -1069,18 +1076,23 @@ export function registerOpenAICodexAuthRoutes(
               path: OPENAI_CODEX_IMAGE_TOOL_SETTINGS_PATH,
               handler: async (req, res) => {
                 if (!(await authorize(req, res))) return;
-                if (req.method === "GET")
-                  return json(res, 200, imageTools.snapshot());
-                if (req.method !== "POST")
+                if (req.method !== "GET" && req.method !== "POST")
                   return json(res, 405, { error: "method not allowed" });
                 try {
-                  return json(
-                    res,
-                    200,
-                    await imageTools.update(
-                      imagePreferencePatch(await readSettingsBody(req))
-                    )
-                  );
+                  if (req.method === "POST") {
+                    const body = await readSettingsBody(req);
+                    if (Object.hasOwn(body, "imageApiKey")) {
+                      if (typeof body.imageApiKey !== "string" || Object.keys(body).length !== 1)
+                        throw new TypeError("Expected an image API key");
+                      await store.saveImageApiKey(body.imageApiKey.trim());
+                    } else {
+                      await imageTools.update(imagePreferencePatch(body));
+                    }
+                  }
+                  return json(res, 200, {
+                    ...imageTools.snapshot(),
+                    imageApiKeyMask: await store.imageApiKeyMask(),
+                  });
                 } catch (error: unknown) {
                   return json(res, 400, { error: safeMessage(error) });
                 }

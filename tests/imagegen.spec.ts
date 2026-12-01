@@ -150,6 +150,32 @@ describe('imagegen', () => {
       .toBe(OpenAICodex.OPENAI_CODEX_IMAGE_MODEL)
   })
 
+  it('routes API-key generation and edits through the public API even while signed out of ChatGPT', async () => {
+    const store = new OpenAICodex.OpenAICodexCredentialStore()
+    const key = 'sk-test-image-secret-1234'
+    await store.saveImageApiKey(key)
+    await store.delete(OpenAICodex.OPENAI_CODEX_PROVIDER)
+    const requestFetch = successfulFetch()
+    const client = new OpenAICodex.OpenAICodexImageClient(store, requestFetch)
+    const references = [`data:image/png;base64,${PNG_1X1.toString('base64')}`]
+    for (const images of [[], references]) {
+      await expect(client.generateImage('Test', images, signal, 'gpt-image-custom', {}, 'api-key'))
+        .resolves.toMatchObject({ data: PNG_1X1 })
+      const [url, init] = requestFetch.mock.lastCall as unknown as [string, RequestInit]
+      expect(url).toBe(`https://api.openai.com/v1/images/${images.length === 0 ? 'generations' : 'edits'}`)
+      const headers = new Headers(init.headers)
+      expect(headers.get('authorization')).toBe(`Bearer ${key}`)
+      expect(headers.has('chatgpt-account-id')).toBe(false)
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        model: 'gpt-image-custom',
+        ...(images.length === 0 ? {} : { images: [{ image_url: references[0] }] }),
+      })
+    }
+    await expect(new OpenAICodex.OpenAICodexCredentialStore().imageApiKeyMask()).resolves.toBe('sk-te**********1234')
+    await expect(client.generateImage('Test', [], signal)).rejects.toThrow(/signed out/u)
+    expect(requestFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('generates an attachment and optionally publishes the same PNG to the workspace', async () => {
     const ctx = await setup({ imageGenerationModel: 'gpt-image-2.5-sunburst' })
     const fetchMock = successfulFetch()

@@ -37,6 +37,7 @@ describe("ImageToolPolicy", () => {
     expect(policy.snapshot()).toEqual({
       shareImagegenWithOtherModels: true,
       imageGenerationModel: "gpt-image-2",
+      imageGenerationService: "subscription",
     });
     expect(policy.responseApiSnapshot()).toEqual({
       reasoningSummary: "auto",
@@ -68,6 +69,7 @@ describe("ImageToolPolicy", () => {
     expect(policy.snapshot()).toEqual({
       shareImagegenWithOtherModels: false,
       imageGenerationModel: "gpt-image-2.5-flare",
+      imageGenerationService: "subscription",
     });
     expect(policy.responseApiSnapshot()).toEqual({
       reasoningSummary: "concise",

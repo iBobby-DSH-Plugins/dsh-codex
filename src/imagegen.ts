@@ -18,8 +18,8 @@ import { OPENAI_CODEX_BASE_URL } from './search.ts'
 import { writeWorkspaceBytes } from './binary-fs.ts'
 import { assertImageCapable } from './image-capability.ts'
 import type { ImageToolPolicy } from './tool-policy.ts'
-import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL } from './image-model.ts'
-import type { OpenAICodexImageModel } from './image-model.ts'
+import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL, isImageModelSlug } from './image-model.ts'
+import type { ImageGenerationService } from './image-model.ts'
 import { OPENAI_CODEX_MESSAGE_SOURCE } from './message-source.ts'
 
 /** Stable Codex-compatible tool name. */
@@ -143,7 +143,7 @@ function accountIdFromToken(access: string): string {
   }
 }
 
-function providerMessage(value: unknown): string | undefined {
+function providerMessage(value: unknown, access: string): string | undefined {
   if (!isRecord(value)) return undefined
   const error = value['error']
   const raw = typeof error === 'string'
@@ -151,7 +151,9 @@ function providerMessage(value: unknown): string | undefined {
     : isRecord(error) && typeof error['message'] === 'string'
       ? error['message']
       : typeof value['message'] === 'string' ? value['message'] : undefined
-  return raw?.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gu, '[REDACTED]').slice(0, 1000)
+  return raw?.replaceAll(access, '[REDACTED]')
+    .replace(/\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]+)\b/gu, '[REDACTED]')
+    .slice(0, 1000)
 }
 
 function throwIfAborted(signal: AbortSignal): void {
@@ -185,7 +187,7 @@ export class OpenAICodexImageClient {
    * @param requestFetch - request transport used after credentials resolve.
    */
   constructor(
-    credentials: OpenAICodexCredentialStore,
+    private readonly credentials: OpenAICodexCredentialStore,
     private readonly requestFetch: typeof globalThis.fetch = globalThis.fetch,
   ) {
     const models = createModels({ credentials })
@@ -198,7 +200,7 @@ export class OpenAICodexImageClient {
     prompt: string,
     images: readonly string[],
     signal: AbortSignal,
-    model: OpenAICodexImageModel = OPENAI_CODEX_IMAGE_MODEL,
+    model: string = OPENAI_CODEX_IMAGE_MODEL,
   ): Promise<Uint8Array> {
     return (await this.generateImage(prompt, images, signal, model)).data
   }
@@ -208,19 +210,24 @@ export class OpenAICodexImageClient {
     prompt: string,
     images: readonly string[],
     signal: AbortSignal,
-    model: OpenAICodexImageModel = OPENAI_CODEX_IMAGE_MODEL,
+    model: string = OPENAI_CODEX_IMAGE_MODEL,
     options: ImageGenerationOptions = {},
+    service: ImageGenerationService = 'subscription',
   ): Promise<ImageGenerationResult> {
     throwIfAborted(signal)
     if (options.gif !== undefined) validateGif(options.gif)
-    const auth = await abortable(this.models.getAuth(OPENAI_CODEX_PROVIDER), signal)
-    const access = auth?.auth.apiKey
+    if (!isImageModelSlug(model)) throw new Error('Enter a valid image model slug in Settings')
+    const useApiKey = service === 'api-key'
+    const access = useApiKey
+      ? await abortable(this.credentials.readImageApiKey(), signal)
+      : (await abortable(this.models.getAuth(OPENAI_CODEX_PROVIDER), signal))?.auth.apiKey
     if (access === undefined || access.length === 0) {
-      throw new Error('OpenAI Codex image generation is signed out; run "dsh openai-codex login"')
+      throw new Error(useApiKey
+        ? 'Save an OpenAI API key in the image generation settings'
+        : 'OpenAI Codex image generation is signed out; run "dsh openai-codex login"')
     }
-    const endpoint = images.length === 0
-      ? OPENAI_CODEX_IMAGE_GENERATIONS_URL
-      : OPENAI_CODEX_IMAGE_EDITS_URL
+    const baseUrl = useApiKey ? 'https://api.openai.com/v1' : OPENAI_CODEX_BASE_URL
+    const endpoint = `${baseUrl}/images/${images.length === 0 ? 'generations' : 'edits'}`
     const transparent = options.transparent_background
     const gif = options.gif
     const body = {
@@ -243,10 +250,12 @@ export class OpenAICodexImageClient {
         redirect: 'error',
         headers: {
           authorization: `Bearer ${access}`,
-          'chatgpt-account-id': accountIdFromToken(access),
+          ...(useApiKey ? {} : {
+            'chatgpt-account-id': accountIdFromToken(access),
+            originator: 'deepseek-harness',
+          }),
           'content-type': 'application/json',
           accept: 'application/json',
-          originator: 'deepseek-harness',
         },
         body: JSON.stringify(body),
         signal,
@@ -255,7 +264,7 @@ export class OpenAICodexImageClient {
       throwIfAborted(signal)
       throw new Error('OpenAI Codex image request failed', { cause: error })
     }
-    const requestId = imageId(response.headers.get('x-codex-imagegen-request-id'))
+    const requestId = imageId(response.headers.get(useApiKey ? 'x-request-id' : 'x-codex-imagegen-request-id'))
     const requestTrace = requestId === undefined ? '' : ` (image request ID ${requestId})`
     let payload: unknown
     try {
@@ -265,10 +274,12 @@ export class OpenAICodexImageClient {
       throw new Error(`OpenAI Codex returned an unprocessable image response (HTTP ${response.status})${requestTrace}`, { cause: error })
     }
     if (!response.ok) {
-      const detail = providerMessage(payload)
+      const detail = providerMessage(payload, access)
       const message = `OpenAI Codex image request failed (HTTP ${response.status})${requestTrace}${detail === undefined ? '' : `: ${detail}`}`
       throw new Error(response.status === 401 || response.status === 403
-        ? `${message}; run "dsh plugin --profile web exec dsh-codex login" again`
+        ? useApiKey
+          ? `${message}; check the API key and its image model permissions`
+          : `${message}; run "dsh plugin --profile web exec dsh-codex login" again`
         : message)
     }
     if (!isRecord(payload) || !Array.isArray(payload['data'])) {
@@ -469,12 +480,14 @@ export function imagegenTool(
         : args.num_last_images_to_include !== undefined
           ? await conversationImages(ctx, exec, args.num_last_images_to_include)
           : []
+      const preferences = policy.snapshot()
       const { data, ...metadata } = await client.generateImage(
         args.prompt,
         images,
         exec.signal,
-        policy.snapshot().imageGenerationModel,
+        preferences.imageGenerationModel,
         args,
+        preferences.imageGenerationService,
       )
       const format: OutputFormat = args.gif === undefined ? 'png' : 'gif'
       const sourceMediaType = `image/${format}` as const

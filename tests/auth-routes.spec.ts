@@ -21,7 +21,7 @@ import {
   registerOpenAICodexAuthRoutes,
   trustedRequestDecision,
 } from '../src/auth-routes.ts'
-import type { OpenAICodexCredentialStore } from '../src/store.ts'
+import { OpenAICodexCredentialStore } from '../src/store.ts'
 import { DEFAULT_RESPONSE_API_PREFERENCES } from '../src/tool-policy.ts'
 import type { ImageToolPolicy, ImageToolPreferences, ResponseApiPreferences } from '../src/tool-policy.ts'
 import { OpenAICodexTrustedOriginsStore } from '../src/trusted-origins.ts'
@@ -87,6 +87,7 @@ function captureRoutes(
     updateProxyPreferences(patch: Partial<{ proxyMode: 'off' | 'scoped' | 'global'; proxyUrl: string }>): Promise<{ proxyMode: 'off' | 'scoped' | 'global'; proxyUrl: string }>
     watchUsage?(listener: () => void): () => void
   },
+  credentials = store,
 ): CapturedRoute[] {
   const routes: CapturedRoute[] = []
   const ctx = {
@@ -100,7 +101,7 @@ function captureRoutes(
       return factory()
     },
   } as unknown as Context
-  registerOpenAICodexAuthRoutes(ctx, store, trustedOrigins, undefined, preferences, proxySettings)
+  registerOpenAICodexAuthRoutes(ctx, credentials, trustedOrigins, undefined, preferences, proxySettings)
   return routes
 }
 
@@ -341,6 +342,8 @@ describe('OpenAI Codex Web OAuth boundary', () => {
   })
 
   it('serves and validates the image generation model', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-codex-image-auth-'))
+    const credentials = new OpenAICodexCredentialStore(join(root, 'image-auth.json'))
     let current: ImageToolPreferences = {
       shareImagegenWithOtherModels: true,
       imageGenerationModel: 'gpt-image-2',
@@ -352,24 +355,36 @@ describe('OpenAI Codex Web OAuth boundary', () => {
         return { ...current }
       }),
     } as unknown as ImageToolPolicy
-    const route = captureRoutes(emptyTrustedOrigins, preferences)
+    const route = captureRoutes(emptyTrustedOrigins, preferences, undefined, credentials)
       .find(candidate => candidate.path === OPENAI_CODEX_IMAGE_TOOL_SETTINGS_PATH)
     if (route === undefined) throw new Error('image settings route was not registered')
 
     const updateResponse = response()
     await route.handler(request({
       method: 'POST',
-      body: JSON.stringify({ imageGenerationModel: 'gpt-image-2.5-flare' }),
+      body: JSON.stringify({ imageGenerationModel: 'gpt-image-2.6-flare', imageGenerationService: 'api-key' }),
     }), updateResponse)
     expect(updateResponse.observed.status).toBe(200)
-    expect(current.imageGenerationModel).toBe('gpt-image-2.5-flare')
+    expect(current).toMatchObject({ imageGenerationModel: 'gpt-image-2.6-flare', imageGenerationService: 'api-key' })
 
     const invalidResponse = response()
     await route.handler(request({
       method: 'POST',
-      body: JSON.stringify({ imageGenerationModel: 'gpt-image-future' }),
+      body: JSON.stringify({ imageGenerationModel: 'invalid slug' }),
     }), invalidResponse)
     expect(invalidResponse.observed.status).toBe(400)
+
+    const key = 'sk-test-secret-1234'
+    const save = response()
+    await route.handler(request({ method: 'POST', body: JSON.stringify({ imageApiKey: key }) }), save)
+    expect(save.observed.status).toBe(200)
+    expect(save.observed.body).toContain('sk-te**********1234')
+    expect(save.observed.body).not.toContain(key)
+    expect(await credentials.readImageApiKey()).toBe(key)
+    const get = response()
+    await route.handler(request({ method: 'GET' }), get)
+    expect(get.observed.body).toContain('sk-te**********1234')
+    expect(get.observed.body).not.toContain(key)
   })
 
   it('serves, updates, resets, and validates the context-window override', async () => {

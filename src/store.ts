@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Credential, CredentialInfo, CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { decodeCredentialDocument } from './credential-document.ts'
+import { decodeCredentialDocument, isImageApiKey } from './credential-document.ts'
 
 /** Provider route and pi-ai provider id owned by this bundle. */
 export const OPENAI_CODEX_PROVIDER = 'openai-codex'
@@ -32,7 +32,8 @@ async function serialize<T>(filename: string, operation: () => Promise<T>): Prom
 
 interface AuthDocument {
   version: typeof AUTH_FORMAT_VERSION
-  credential: OAuthCredential
+  credential: OAuthCredential | null
+  imageApiKey?: string
 }
 
 /** Whether a filesystem error reports an absent path. */
@@ -76,10 +77,16 @@ function parseDocument(text: string, filename: string): AuthDocument {
   if (document['version'] !== AUTH_FORMAT_VERSION) {
     throw new Error(`openai-codex: ${filename} has unsupported auth format version ${String(document['version'])}`)
   }
-  if (Object.keys(document).some(key => key !== 'version' && key !== 'credential')) {
+  if (Object.keys(document).some(key => !['version', 'credential', 'imageApiKey'].includes(key))) {
     throw new Error(`openai-codex: ${filename} contains an unknown top-level field`)
   }
+  const imageApiKey = document['imageApiKey']
+  if (imageApiKey !== undefined && !isImageApiKey(imageApiKey)) {
+    throw new Error('openai-codex: invalid image API key')
+  }
+  const extra = imageApiKey === undefined ? {} : { imageApiKey }
   const raw = document['credential']
+  if (raw === null) return { version: AUTH_FORMAT_VERSION, credential: null, ...extra }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new Error(`openai-codex: ${filename} credential must be an object`)
   }
@@ -100,7 +107,7 @@ function parseDocument(text: string, filename: string): AuthDocument {
     if (credential[key] !== undefined && (typeof credential[key] !== 'string' || !credential[key]))
       throw new Error(`openai-codex: invalid credential ${key}`)
   }
-  return { version: AUTH_FORMAT_VERSION, credential: credential as unknown as OAuthCredential }
+  return { version: AUTH_FORMAT_VERSION, credential: credential as unknown as OAuthCredential, ...extra }
 }
 
 /** Detach a credential from callers that may mutate provider-owned extras. */
@@ -132,8 +139,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
     this.filename = resolve(filename ?? openAICodexAuthPath())
   }
 
-  /** Read and validate the current document without acquiring the writer lock. */
-  private async readCurrent(): Promise<OAuthCredential | undefined> {
+  private async readDocumentText(): Promise<string | undefined> {
     if (this.shared) {
       try {
         const info = await lstat(this.filename)
@@ -142,14 +148,48 @@ export class OpenAICodexCredentialStore implements CredentialStore {
       } catch (error) { if (!isENOENT(error)) throw error }
     }
     await assertOwnerOnly(this.filename)
-    let text: string
     try {
-      text = await readFile(this.filename, 'utf8')
+      return await readFile(this.filename, 'utf8')
     } catch (error) {
       if (isENOENT(error)) return undefined
       throw error
     }
-    return this.shared ? decodeCredentialDocument(text).credential : cloneCredential(parseDocument(text, this.filename).credential)
+  }
+
+  private async readCurrent(): Promise<OAuthCredential | undefined> {
+    const text = await this.readDocumentText()
+    if (text === undefined) return undefined
+    const credential = this.shared ? decodeCredentialDocument(text).credential : parseDocument(text, this.filename).credential
+    return credential ? cloneCredential(credential) : undefined
+  }
+
+  async readImageApiKey(): Promise<string | undefined> {
+    const text = await this.readDocumentText()
+    if (text === undefined) return undefined
+    return (this.shared ? decodeCredentialDocument(text) : parseDocument(text, this.filename)).imageApiKey
+  }
+
+  async imageApiKeyMask(): Promise<string | null> {
+    const key = await this.readImageApiKey()
+    return key === undefined ? null : `${key.slice(0, 5)}**********${key.slice(-4)}`
+  }
+
+  async saveImageApiKey(key: string): Promise<void> {
+    if (!isImageApiKey(key)) throw new Error('openai-codex: invalid image API key')
+    await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
+    const coordinate = this.shared ? serialize : withFileLock
+    await coordinate(this.filename, async () => {
+      const text = await this.readDocumentText()
+      if (this.shared && text !== undefined) decodeCredentialDocument(text)
+      const document = text === undefined
+        ? { version: AUTH_FORMAT_VERSION, credential: null }
+        : this.shared
+          ? JSON.parse(text.replace(/^\uFEFF/u, '')) as Record<string, unknown>
+          : parseDocument(text, this.filename)
+      await writeFileAtomic(this.filename, `${JSON.stringify({ ...document, imageApiKey: key }, null, 2)}\n`, {
+        mode: 0o600, dirMode: 0o700,
+      })
+    })
   }
 
   /** @inheritdoc */
@@ -182,7 +222,8 @@ export class OpenAICodexCredentialStore implements CredentialStore {
         version: AUTH_FORMAT_VERSION,
         credential: candidate,
       }), this.filename)
-      let output: unknown = document
+      const nextCredential = document.credential!
+      let output: unknown = { ...document, imageApiKey: this.shared ? undefined : await this.readImageApiKey() }
       if (this.shared) {
         // Re-read after refresh to retain concurrent edits to unrelated providers.
         await assertOwnerOnly(this.filename)
@@ -190,7 +231,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
           const source = decodeCredentialDocument(await readFile(this.filename, 'utf8'))
           if (JSON.stringify(source.credential) !== JSON.stringify(current))
             throw new Error('openai-codex: credential changed during update; reload before retrying')
-          output = source.update(document.credential)
+          output = source.update(nextCredential)
           decodeCredentialDocument(JSON.stringify(output))
         } catch (error) {
           if (!isENOENT(error)) throw error
@@ -201,7 +242,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
         mode: 0o600,
         dirMode: 0o700,
       })
-      return cloneCredential(document.credential)
+      return cloneCredential(nextCredential)
     })
   }
 
@@ -210,7 +251,14 @@ export class OpenAICodexCredentialStore implements CredentialStore {
     if (providerId !== OPENAI_CODEX_PROVIDER) return
     await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
     if (!this.shared) {
-      await withFileLock(this.filename, () => rm(this.filename, { force: true }))
+      await withFileLock(this.filename, async () => {
+        const imageApiKey = await this.readImageApiKey()
+        if (imageApiKey === undefined) {
+          await rm(this.filename, { force: true })
+        } else {
+          await writeFileAtomic(this.filename, `${JSON.stringify({ version: AUTH_FORMAT_VERSION, credential: null, imageApiKey }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
+        }
+      })
       return
     }
     await serialize(this.filename, async () => {
