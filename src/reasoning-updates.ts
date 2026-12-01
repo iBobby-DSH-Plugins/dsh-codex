@@ -103,12 +103,17 @@ function inputMarker(value: unknown): string | undefined {
 
 /** Keep request transformations isolated even when sessions and auxiliary calls overlap. */
 export class OpenAICodexReasoningUpdates {
-  private readonly request = new AsyncLocalStorage<readonly ReasoningUpdate[]>()
+  private readonly request = new AsyncLocalStorage<{
+    updates: readonly ReasoningUpdate[]
+    selected: string | undefined
+    extraEffort: string | undefined
+  }>()
 
   async *stream<Purpose extends string>(
     options: GenerateOptions<Purpose>,
     enabled: boolean,
     delegate: (options: GenerateOptions<Purpose>) => AsyncIterable<StreamChunk>,
+    extraEffort?: string,
   ): AsyncIterable<StreamChunk> {
     const updates: ReasoningUpdate[] = []
     const messages = options.messages.filter(message => {
@@ -119,11 +124,14 @@ export class OpenAICodexReasoningUpdates {
       return true
     })
     const request = messages.length === options.messages.length ? options : { ...options, messages }
-    const iterator = delegate(request)[Symbol.asyncIterator]()
+    // The host validates catalog-specific levels; pi-ai only accepts its fixed set.
+    const { reasoningEffort: selected, ...withoutEffort } = request
+    const state = { updates, selected, extraEffort }
+    const iterator = delegate(extraEffort === undefined ? request : withoutEffort)[Symbol.asyncIterator]()
     let finished = false
     try {
       while (true) {
-        const result = await this.request.run(updates, () => iterator.next())
+        const result = await this.request.run(state, () => iterator.next())
         if (result.done) {
           finished = true
           return
@@ -131,15 +139,25 @@ export class OpenAICodexReasoningUpdates {
         yield result.value
       }
     } finally {
-      if (!finished) await this.request.run(updates, () => iterator.return?.())
+      if (!finished) await this.request.run(state, () => iterator.return?.())
     }
   }
 
-  readonly transformPayload = (payload: Record<string, unknown>): Record<string, unknown> => {
-    const updates = this.request.getStore()
+  readonly transformPayload = (payload: Record<string, unknown>, model?: Model<Api>): Record<string, unknown> => {
+    const state = this.request.getStore()
+    if (state === undefined) return payload
+    const { updates, selected, extraEffort } = state
+    const off = model?.thinkingLevelMap?.off
+    if (extraEffort !== undefined || (selected === 'off' && typeof off === 'string')) {
+      payload = { ...payload, reasoning: { ...record(payload['reasoning']), effort: extraEffort ?? off } }
+    } else if (selected === undefined && typeof off === 'string' && record(payload['reasoning'])?.['effort'] === off) {
+      // pi-ai drops the distinction between default and Off. Keep the server default when omitted.
+      payload = { ...payload }
+      delete payload['reasoning']
+    }
     const input = payload['input']
     const reasoning = record(payload['reasoning'])
-    if (updates === undefined || updates.length === 0 || !Array.isArray(input)) return payload
+    if (updates.length === 0 || !Array.isArray(input)) return payload
     const first = updates[0]!
     // Compaction, a route change, or an unsupported selection can start a new
     // reasoning series. Use the ordinary request effort if history is discontinuous.

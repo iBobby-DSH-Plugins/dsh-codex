@@ -6,11 +6,13 @@ import type {
   TranscriptContext as PiContext,
   FetchFunction,
   MutableModels,
+  Model,
+  Api,
   Provider,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import { openaiCodexProvider, refreshOpenAICodexCredential } from "./oauth-provider.ts";
-import { resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
+import { ReasoningEffortId, resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
 import type {
   GenerateOptions,
   PreparedAdapterCall,
@@ -37,6 +39,7 @@ import {
   getOpenAICodexModelCapabilities,
   OpenAICodexModelCatalog,
 } from "./model-catalog.ts";
+import type { OpenAICodexModelCapabilities } from "./model-catalog.ts";
 
 /** Discover selectable models from the account's authenticated catalog. */
 export function createOpenAICodexModelProvider(
@@ -358,15 +361,35 @@ function requestProvider(
   };
 }
 
+function withCatalogEfforts(
+  model: PreparedAdapterCall["model"],
+  capabilities: OpenAICodexModelCapabilities,
+): PreparedAdapterCall["model"] {
+  const extra = capabilities.extraReasoningEfforts;
+  if (extra === undefined) return model;
+  return {
+    ...model,
+    reasoning: {
+      ...model.reasoning,
+      efforts: [
+        ...model.reasoning?.efforts ?? [],
+        ...extra.map(id => ({
+          id: ReasoningEffortId(id),
+          name: id.charAt(0).toUpperCase() + id.slice(1),
+        })),
+      ],
+    },
+  };
+}
+
 /** Preserve Harness call purpose until the generic pi-ai adapter reaches the provider. */
 class OpenAICodexAdapter extends PiAiAdapter {
   constructor(
     options: ConstructorParameters<typeof PiAiAdapter>[0],
     private readonly responses: OpenAICodexResponseRuntime,
     private readonly reasoning: OpenAICodexReasoningUpdates,
-    private readonly supportsReasoningUpdates: (model: string) => boolean,
+    private readonly catalogModel: (model: string) => Model<Api> | undefined,
     private readonly refreshCatalog: (() => Promise<void>) | undefined,
-    private readonly knowsModel: (model: string) => boolean,
     private readonly visibleModelIds: (() => readonly string[]) | undefined,
     private readonly startupRoute: (model: string, sessionId: string) => {
       resolveAccess: () => Promise<string | undefined>;
@@ -388,7 +411,7 @@ class OpenAICodexAdapter extends PiAiAdapter {
   private async *streamPrepared(
     stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
     options: GenerateOptions,
-    supportsReasoningUpdates: boolean,
+    capabilities: OpenAICodexModelCapabilities,
   ): AsyncIterable<StreamChunk> {
     const release =
       options.purpose === "compaction"
@@ -401,8 +424,9 @@ class OpenAICodexAdapter extends PiAiAdapter {
     try {
       yield* this.reasoning.stream(
         migrateReplayHistory(options),
-        (options.purpose === undefined || options.purpose === "compaction") && supportsReasoningUpdates,
+        (options.purpose === undefined || options.purpose === "compaction") && capabilities.supportsReasoningEffortUpdates,
         stream,
+        capabilities.extraReasoningEfforts?.find(effort => effort === options.reasoningEffort),
       );
     } finally {
       release?.();
@@ -414,22 +438,23 @@ class OpenAICodexAdapter extends PiAiAdapter {
     model: string,
     signal?: AbortSignal
   ): Promise<PreparedAdapterCall> {
-    if (!this.knowsModel(model)) await this.refreshCatalog?.();
-    const supportsReasoningUpdates = this.supportsReasoningUpdates(model);
+    if (this.catalogModel(model) === undefined) await this.refreshCatalog?.();
+    const capabilities = getOpenAICodexModelCapabilities(this.catalogModel(model));
     const prepared = await super.prepareCall(provider, model, signal);
     return {
-      model: prepared.model,
-      stream: (options) => this.streamPrepared(prepared.stream, options, supportsReasoningUpdates),
+      model: withCatalogEfforts(prepared.model, capabilities),
+      stream: (options) => this.streamPrepared(prepared.stream, options, capabilities),
     };
   }
 
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
-    if (!this.knowsModel(model)) await this.refreshCatalog?.();
-    return await super.resolveModel(provider, model, signal);
+    if (this.catalogModel(model) === undefined) await this.refreshCatalog?.();
+    const resolved = await super.resolveModel(provider, model, signal);
+    return withCatalogEfforts(resolved, getOpenAICodexModelCapabilities(this.catalogModel(model)));
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    yield* this.streamPrepared(next => super.stream(next), options, this.supportsReasoningUpdates(options.model));
+    yield* this.streamPrepared(next => super.stream(next), options, getOpenAICodexModelCapabilities(this.catalogModel(options.model)));
   }
 
   resetResponses(): void {
@@ -478,7 +503,7 @@ export function createOpenAICodexAdapter(
   models.setProvider(provider);
   const resolveAccess = async () => (await models.getAuth(OPENAI_CODEX_PROVIDER))?.auth.apiKey;
   const reasoning = new OpenAICodexReasoningUpdates();
-  const capabilities = (model: string) => getOpenAICodexModelCapabilities(provider.getModels().find(entry => entry.id === model));
+  const catalogModel = (id: string) => provider.getModels().find(model => model.id === id);
   const responses = new OpenAICodexResponseRuntime(
     responsePreferences,
     requestFetch,
@@ -567,13 +592,13 @@ export function createOpenAICodexAdapter(
     },
     responses,
     reasoning,
-    model => capabilities(model).supportsReasoningEffortUpdates,
+    catalogModel,
     responseOptions.refreshCatalog,
-    model => provider.getModels().some(entry => entry.id === model),
     visibleModelIds,
     (model, sessionId) => {
       const tier = (fastModeDefault?.() === true || fastMode?.isEnabled(sessionId) === true)
-        && capabilities(model).serviceTiers?.includes("priority") === true ? "priority" : undefined;
+        && getOpenAICodexModelCapabilities(catalogModel(model)).serviceTiers?.includes("priority") === true
+        ? "priority" : undefined;
       return { resolveAccess, ...(tier === undefined ? {} : { tier }) };
     },
   );

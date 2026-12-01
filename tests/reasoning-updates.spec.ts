@@ -10,7 +10,7 @@ import type { GenerateOptions, RequestMessage, UserMessage } from '@deepseek-ai/
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOpenAICodexAdapter } from '../src/adapter.ts'
-import type { OpenAICodexModel } from '../src/model-catalog.ts'
+import { parseOpenAICodexModels, type OpenAICodexModel } from '../src/model-catalog.ts'
 import { installReasoningUpdates, OpenAICodexReasoningUpdates } from '../src/reasoning-updates.ts'
 import { OPENAI_CODEX_PROVIDER, OpenAICodexCredentialStore } from '../src/store.ts'
 import { rejectWebSocketUpgrade } from './codex-websocket-fixture.ts'
@@ -99,7 +99,7 @@ function response(compaction = false): Response {
   })
 }
 
-async function adapterFixture(fetch: typeof globalThis.fetch, nativeCompaction = false) {
+async function adapterFixture(fetch: typeof globalThis.fetch, nativeCompaction = false, selectedModel = model) {
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'dsh-codex-reasoning-'))
   directories.push(directory)
   const credentials = new OpenAICodexCredentialStore(join(directory, 'auth.json'))
@@ -112,8 +112,9 @@ async function adapterFixture(fetch: typeof globalThis.fetch, nativeCompaction =
   }))
   const adapter = createOpenAICodexAdapter(credentials, () => undefined, () => ({
     reasoningSummary: 'auto', useNativeCompaction: nativeCompaction,
-  }), undefined, undefined, undefined, fetch, undefined, provider, { connectWebSocket: rejectWebSocketUpgrade(426) })
-  const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, model.id)
+  }), undefined, undefined, undefined, fetch, undefined, { ...provider, getModels: () => [selectedModel] },
+  { connectWebSocket: rejectWebSocketUpgrade(426) })
+  const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, selectedModel.id)
   return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction') => {
     const assembler = new BlockAssembler()
     for await (const chunk of prepared.stream({
@@ -128,6 +129,30 @@ function configurationUpdate(effort: string) {
 }
 
 describe('Codex reasoning effort changes', () => {
+  it('distinguishes provider default, explicit Off, and a directory-specific effort on the wire', async () => {
+    const [discovered] = parseOpenAICodexModels({ models: [{
+      slug: 'gpt-6.3-terra', visibility: 'list', use_responses_lite: true,
+      supported_reasoning_levels: [{ effort: 'none' }, { effort: 'low' }, { effort: 'ultra' }],
+    }] })
+    if (discovered === undefined) throw new Error('Missing test model')
+    const bodies: Record<string, unknown>[] = []
+    const stream = await adapterFixture(async (_url, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      return response((body['input'] as { type?: string }[]).some(item => item.type === 'compaction_trigger'))
+    }, true, discovered)
+    for (const effort of [undefined, 'off', 'ultra']) {
+      await stream(selection(effort, discovered.id), [user('request')])
+    }
+    await stream(selection('off', discovered.id), [user('summarize')], 'compaction')
+    expect(bodies.map(body => body['reasoning'])).toEqual([
+      { context: 'all_turns', summary: 'auto' },
+      { context: 'all_turns', effort: 'none' },
+      { context: 'all_turns', effort: 'ultra', summary: 'auto' },
+      { context: 'all_turns', effort: 'none' },
+    ])
+  })
+
   it('preserves the streaming step and applies the new DSH selection on a later step', async () => {
     const started = Promise.withResolvers<void>()
     const reply = Promise.withResolvers<Response>()

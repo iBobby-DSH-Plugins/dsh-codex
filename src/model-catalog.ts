@@ -7,6 +7,26 @@ import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 const EMPTY_MODELS: readonly OpenAICodexModel[] = [];
 const REMOTE_CATALOG_TTL_MS = 5 * 60_000;
 const REMOTE_CATALOG_RETRY_MS = 60_000;
+const STANDARD_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const EFFORTS_WITH_NONE = ["none", ...STANDARD_EFFORTS] as const;
+const PI_THINKING_LEVELS = ["off", "minimal", ...STANDARD_EFFORTS] as const;
+
+// Model-specific reasoning.effort validators on Codex Responses Lite, 2026-12-01.
+// These overrides only apply to exact slugs returned by the authenticated catalog.
+const VERIFIED_REASONING_EFFORTS = new Map<string, readonly string[]>([
+  ["gpt-6.2-astra", STANDARD_EFFORTS],
+  ["gpt-6.2-sol", STANDARD_EFFORTS],
+  ["gpt-6.1-sol", STANDARD_EFFORTS],
+  ["gpt-6-astra", STANDARD_EFFORTS],
+  ["gpt-6.1-terra", EFFORTS_WITH_NONE],
+  ["gpt-6-sol", EFFORTS_WITH_NONE],
+  ["gpt-6-luna", EFFORTS_WITH_NONE],
+  ["gpt-5.6-sol", EFFORTS_WITH_NONE],
+  ["gpt-5.6-terra", EFFORTS_WITH_NONE],
+  ["gpt-5.6-luna", EFFORTS_WITH_NONE],
+  ["gpt-reserve", EFFORTS_WITH_NONE],
+  ["codex-auto-review", EFFORTS_WITH_NONE],
+]);
 
 /** Model-specific capabilities advertised by the Codex catalog. */
 export interface OpenAICodexModelCapabilities {
@@ -14,6 +34,7 @@ export interface OpenAICodexModelCapabilities {
   readonly supportsReasoningEffortUpdates: boolean;
   readonly supportsReasoningSummary?: boolean;
   readonly serviceTiers?: readonly string[];
+  readonly extraReasoningEfforts?: readonly string[];
 }
 
 /** pi-ai model carrying optional, provider-owned metadata. */
@@ -143,17 +164,20 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
       : ["text", "image"];
     if (!input.includes("text")) continue;
     const levels = entry["supported_reasoning_levels"];
-    const efforts = Array.isArray(levels)
+    const efforts = VERIFIED_REASONING_EFFORTS.get(id) ?? (Array.isArray(levels)
       ? levels.flatMap(level => {
         const effort = record(level)?.["effort"];
-        return typeof effort === "string" ? [effort] : [];
-      }) : undefined;
+        return typeof effort === "string" && effort.trim() === effort && effort.length > 0 ? [effort] : [];
+      }) : undefined);
     const thinkingLevelMap: ThinkingLevelMap = {};
+    const extraReasoningEfforts = [...new Set(efforts)].filter(effort =>
+      effort !== "none" && !PI_THINKING_LEVELS.some(level => level === effort)
+    );
     if (efforts !== undefined) {
-      for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const) {
+      for (const level of PI_THINKING_LEVELS) {
         thinkingLevelMap[level] = efforts.includes(level) ? level : null;
       }
-      if (!efforts.includes("minimal") && efforts.includes("low")) thinkingLevelMap.minimal = "low";
+      if (efforts.includes("none")) thinkingLevelMap.off = "none";
     }
     const contextWindow = defaultWindow(id);
     const maxOutputTokens = entry["max_output_tokens"];
@@ -180,6 +204,7 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
         ...(typeof entry["supports_reasoning_summary_parameter"] === "boolean"
           ? { supportsReasoningSummary: entry["supports_reasoning_summary_parameter"] } : {}),
         serviceTiers: Object.freeze(serviceTiers),
+        ...(extraReasoningEfforts.length === 0 ? {} : { extraReasoningEfforts: Object.freeze(extraReasoningEfforts) }),
       }),
     });
   }

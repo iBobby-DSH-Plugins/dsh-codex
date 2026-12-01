@@ -46,7 +46,7 @@ export interface OpenAICodexResponseRuntimeOptions {
   usesResponsesLite?: (modelId: string, model: Model<Api>) => boolean
   getTurnId?: (sessionId: string) => string | undefined
   getRetryScope?: (sessionId: string) => string | undefined
-  transformPayload?: (payload: JsonRecord, modelId: string, nativeCompaction: boolean) => JsonRecord
+  transformPayload?: (payload: JsonRecord, model: Model<Api>, nativeCompaction: boolean) => JsonRecord
   onResponseHeaders?: (headers: Headers, accountId: string) => void
   onWebSocketEvent?: (event: unknown, accountId: string) => void
   onModelsEtag?: (etag: string, accountId: string) => void
@@ -673,7 +673,7 @@ export class OpenAICodexResponseRuntime {
         if (!isRecord(payload)) throw new Error('OpenAI Codex generated a non-object Responses payload')
         const input = Array.isArray(payload['input']) ? expandNativeCompactionMarkers(payload['input']) : payload['input']
         const expanded = { ...payload, input }
-        const custom = this.runtimeOptions.transformPayload?.(expanded, model.id, false) ?? expanded
+        const custom = this.runtimeOptions.transformPayload?.(expanded, model, false) ?? expanded
         const transformed = firstParty ? responsesPayload(custom, lite, model, reasoningSummary) : custom
         const supplied = await options?.onPayload?.(transformed, payloadModel) ?? transformed
         if (!firstParty) return supplied
@@ -821,7 +821,7 @@ export class OpenAICodexResponseRuntime {
       text: { verbosity: 'low' },
     }
     const lite = codexModel(model) && this.runtimeOptions.usesResponsesLite?.(model.id, model) === true
-    const transformed = this.runtimeOptions.transformPayload?.(rawPayload, model.id, true) ?? rawPayload
+    const transformed = this.runtimeOptions.transformPayload?.(rawPayload, model, true) ?? rawPayload
     const retained = retainedCompactionInput(Array.isArray(transformed['input']) ? transformed['input'] : input)
     let supplied: unknown = responsesPayload(transformed, lite, model, reasoningSummary)
     if (options?.onPayload !== undefined) {

@@ -37,7 +37,7 @@ describe("Codex model catalog", () => {
   });
 
   it("filters non-chat, invalid and duplicate entries and only reads recognized metadata", () => {
-    const model = { slug: "gpt-6-astra", visibility: "list", context_window: 272_000 };
+    const model = { slug: "gpt-7-astra", visibility: "list", context_window: 272_000 };
     const models = parseOpenAICodexModels({ models: [
       null, { ...model, slug: "hidden", visibility: "hide" },
       { ...model, slug: "invalid slash/" },
@@ -48,11 +48,39 @@ describe("Codex model catalog", () => {
     ] });
     expect(models).toHaveLength(1);
     expect(models[0]).toMatchObject({
-      id: "gpt-6-astra", contextWindow: 1_000_000, maxTokens: 128_000,
+      id: "gpt-7-astra", contextWindow: 1_000_000, maxTokens: 128_000,
       baseUrl: "https://chatgpt.com/backend-api",
-      thinkingLevelMap: { minimal: "low", medium: null, max: "max" },
+      thinkingLevelMap: { minimal: null, low: "low", medium: null, max: "max" },
     });
     expect(models[0]?.headers).toBeUndefined();
+  });
+
+  it("uses verified efforts for exact slugs and directory efforts for new models", async () => {
+    const levels = [{ effort: "minimal" }, { effort: "none" }, { effort: "ultra" }];
+    const models = parseOpenAICodexModels({ models: [
+      { slug: "gpt-6.2-astra", visibility: "list", supported_reasoning_levels: levels },
+      { slug: "gpt-6.1-terra", visibility: "list" },
+      { slug: "gpt-6.3-astra", visibility: "list", supported_reasoning_levels: levels },
+      { slug: "gpt-reserve", visibility: "hide", supported_reasoning_levels: levels },
+    ] });
+    expect(models.map(model => model.id)).toEqual(["gpt-6.3-astra", "gpt-6.1-terra", "gpt-6.2-astra"]);
+    const provider = { ...openaiCodexProvider(), getModels: () => models };
+    const adapter = createOpenAICodexAdapter(
+      new OpenAICodexCredentialStore(), () => undefined,
+      () => ({ reasoningSummary: "auto", useNativeCompaction: false }),
+      undefined, undefined, undefined, undefined, undefined, provider,
+    );
+    const standard = ["low", "medium", "high", "xhigh", "max"];
+    for (const [id, efforts] of [
+      ["gpt-6.2-astra", standard],
+      ["gpt-6.1-terra", ["off", ...standard]],
+      ["gpt-6.3-astra", ["off", "minimal", "ultra"]],
+    ] as const) {
+      const resolved = await adapter.resolveModel("openai-codex", id);
+      const prepared = await adapter.prepareCall("openai-codex", id);
+      expect(resolved.reasoning?.efforts.map(effort => effort.id)).toEqual(efforts);
+      expect(prepared.model.reasoning).toEqual(resolved.reasoning);
+    }
   });
 
   it("applies per-model overrides to new calls without changing prepared calls", async () => {
