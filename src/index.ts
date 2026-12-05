@@ -359,6 +359,7 @@ export function apply(ctx: Context, config: Config): void {
     {
       refreshCatalog,
       modelContextWindows: () => imageTools.modelContextWindows(),
+      readCompactionSelection: sessionId => ctx.get("agents")?.get(sessionId)?.model.current(),
       getTurnId: sessionId => turns.get(sessionId)?.turn,
       getRetryScope: sessionId => turns.get(sessionId)?.step,
       getWebSocketDispatcher: service.proxy.webSocketDispatcher,

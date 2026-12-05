@@ -153,6 +153,8 @@ Responses requests ask for sequential delivery when requesting reasoning summari
 
 In a running conversation, the Harness model picker applies changes to the next model step. On supported Codex models, effort changes are recorded as `configuration_update` input items while the request retains the original effort for cache reuse. A generation already in progress completes at its existing effort.
 
+When compaction uses the session's selected provider and model, both text summaries and native compaction use the current reasoning effort, including a selection made just before compacting.
+
 ## Credentials and privacy
 
 dsh keeps this login separate from Codex CLI/Desktop by default:

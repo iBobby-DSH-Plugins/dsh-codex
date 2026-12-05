@@ -41,6 +41,11 @@ import {
 } from "./model-catalog.ts";
 import type { OpenAICodexModelCapabilities } from "./model-catalog.ts";
 
+type CompactionSelection = Pick<GenerateOptions, "provider" | "model" | "reasoningEffort">;
+type ReadCompactionSelection = (
+  sessionId: NonNullable<GenerateOptions["sessionId"]>,
+) => Readonly<CompactionSelection> | undefined;
+
 /** Discover selectable models from the account's authenticated catalog. */
 export function createOpenAICodexModelProvider(
   requestFetch?: typeof globalThis.fetch,
@@ -395,6 +400,7 @@ class OpenAICodexAdapter extends PiAiAdapter {
       resolveAccess: () => Promise<string | undefined>;
       tier?: "priority";
     },
+    private readonly readCompactionSelection?: ReadCompactionSelection,
   ) {
     super(options);
   }
@@ -413,6 +419,16 @@ class OpenAICodexAdapter extends PiAiAdapter {
     options: GenerateOptions,
     capabilities: OpenAICodexModelCapabilities,
   ): AsyncIterable<StreamChunk> {
+    if (options.purpose === "compaction" && options.sessionId !== undefined) {
+      const selection = this.readCompactionSelection?.(options.sessionId);
+      if (selection?.provider === options.provider && selection.model === options.model) {
+        // DSH's summary call may omit the effort or carry an auxiliary default.
+        // Read the live choice once so the native request and its fallback agree.
+        const { reasoningEffort: _incoming, ...request } = options;
+        const effort = selection.reasoningEffort;
+        options = effort === undefined ? request : { ...request, reasoningEffort: effort };
+      }
+    }
     const release =
       options.purpose === "compaction"
         ? this.responses.enterCompaction(
@@ -495,7 +511,11 @@ export function createOpenAICodexAdapter(
   requestFetch?: FetchFunction,
   fastModeDefault?: () => boolean,
   modelProvider: Provider = createOpenAICodexModelProvider(requestFetch, credentials),
-  responseOptions: OpenAICodexResponseRuntimeOptions & { refreshCatalog?: () => Promise<void>; modelContextWindows?: () => Readonly<Record<string, number | null>> } = {},
+  responseOptions: OpenAICodexResponseRuntimeOptions & {
+    refreshCatalog?: () => Promise<void>;
+    modelContextWindows?: () => Readonly<Record<string, number | null>>;
+    readCompactionSelection?: ReadCompactionSelection;
+  } = {},
 ): OpenAICodexAdapter {
   const provider = requestProvider(modelProvider, requestFetch);
   const auth = { credentials, authContext: OPENAI_CODEX_AUTH_CONTEXT };
@@ -601,5 +621,6 @@ export function createOpenAICodexAdapter(
         ? "priority" : undefined;
       return { resolveAccess, ...(tier === undefined ? {} : { tier }) };
     },
+    responseOptions.readCompactionSelection,
   );
 }

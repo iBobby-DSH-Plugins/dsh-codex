@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
-import { agentEvents } from '@deepseek-ai/dsh-agent'
+import { AgentModel, agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { BlockAssembler, ReasoningEffortId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, RequestMessage, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOpenAICodexAdapter } from '../src/adapter.ts'
@@ -99,7 +100,14 @@ function response(compaction = false): Response {
   })
 }
 
-async function adapterFixture(fetch: typeof globalThis.fetch, nativeCompaction = false, selectedModel = model) {
+type CompactionSelectionReader = NonNullable<NonNullable<Parameters<typeof createOpenAICodexAdapter>[9]>['readCompactionSelection']>
+
+async function adapterFixture(
+  fetch: typeof globalThis.fetch,
+  nativeCompaction = false,
+  selectedModel = model,
+  readCompactionSelection?: CompactionSelectionReader,
+) {
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'dsh-codex-reasoning-'))
   directories.push(directory)
   const credentials = new OpenAICodexCredentialStore(join(directory, 'auth.json'))
@@ -113,12 +121,12 @@ async function adapterFixture(fetch: typeof globalThis.fetch, nativeCompaction =
   const adapter = createOpenAICodexAdapter(credentials, () => undefined, () => ({
     reasoningSummary: 'auto', useNativeCompaction: nativeCompaction,
   }), undefined, undefined, undefined, fetch, undefined, { ...provider, getModels: () => [selectedModel] },
-  { connectWebSocket: rejectWebSocketUpgrade(426) })
+  { connectWebSocket: rejectWebSocketUpgrade(426), ...readCompactionSelection === undefined ? {} : { readCompactionSelection } })
   const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, selectedModel.id)
-  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction') => {
+  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction', sessionId?: GenerateOptions['sessionId']) => {
     const assembler = new BlockAssembler()
     for await (const chunk of prepared.stream({
-      ...config, messages, ...purpose === undefined ? {} : { purpose },
+      ...config, messages, ...purpose === undefined ? {} : { purpose }, ...sessionId === undefined ? {} : { sessionId },
     })) assembler.push(chunk)
     return assembler.message({ provider: OPENAI_CODEX_PROVIDER, model: config.model })
   }
@@ -129,6 +137,48 @@ function configurationUpdate(effort: string) {
 }
 
 describe('Codex reasoning effort changes', () => {
+  it.each(['text', 'native', 'fallback'] as const)('uses the current session effort for %s compaction, including an unused selection', async mode => {
+    const sessionId = 'session-compact-effort' as NonNullable<GenerateOptions['sessionId']>
+    const otherId = 'session-other-effort' as typeof sessionId
+    const config = {
+      lastUsed: selection('medium'),
+      pending: null as ModelSelection | null,
+    }
+    const session = {
+      append(_type: 'model/selection', next: ModelSelection) { config.pending = next },
+    } as unknown as Session
+    const agentModel = new AgentModel(() => config, session, {})
+    const bodies: Record<string, unknown>[] = []
+    const read = vi.fn((id: typeof sessionId) => id === sessionId ? agentModel.current() : undefined)
+    const stream = await adapterFixture(async (_url, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      const native = (body['input'] as { type?: string }[]).some(item => item.type === 'compaction_trigger')
+      if (native && mode === 'fallback') return new Response('unsupported', { status: 400 })
+      return response(native)
+    }, mode !== 'text', model, read)
+    const messages = [user('before compaction'), user('summarize')]
+    const check = async (incoming: ModelSelection, effort: string | undefined, id = sessionId) => {
+      const before = bodies.length
+      await stream(incoming, messages, 'compaction', id)
+      const sent = bodies.slice(before)
+      expect(sent).toHaveLength(mode === 'fallback' ? 2 : 1)
+      for (const body of sent) {
+        expect((body['reasoning'] as { effort?: string } | undefined)?.effort).toBe(effort)
+      }
+    }
+    await check(selection(), 'medium')
+    config.lastUsed = selection('high')
+    await check(selection('low'), 'high')
+    agentModel.select(selection('medium'))
+    expect(config.lastUsed.reasoningEffort).toBe('high')
+    await check(selection('low'), 'medium')
+    agentModel.select(selection())
+    await check(selection('low'), undefined)
+    await check(selection('low'), 'low', otherId)
+    expect(read.mock.calls).toEqual([[sessionId], [sessionId], [sessionId], [sessionId], [otherId]])
+  })
+
   it('distinguishes provider default, explicit Off, and a directory-specific effort on the wire', async () => {
     const [discovered] = parseOpenAICodexModels({ models: [{
       slug: 'gpt-6.3-terra', visibility: 'list', use_responses_lite: true,
