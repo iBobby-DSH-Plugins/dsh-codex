@@ -35,6 +35,7 @@ export interface OpenAICodexModelCapabilities {
   readonly supportsReasoningSummary?: boolean;
   readonly serviceTiers?: readonly string[];
   readonly extraReasoningEfforts?: readonly string[];
+  readonly catalogDefaultEffort?: string;
 }
 
 /** pi-ai model carrying optional, provider-owned metadata. */
@@ -164,6 +165,7 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
       : ["text", "image"];
     if (!input.includes("text")) continue;
     const levels = entry["supported_reasoning_levels"];
+    const catalogDefaultEffort = entry["default_reasoning_level"];
     const efforts = VERIFIED_REASONING_EFFORTS.get(id) ?? (Array.isArray(levels)
       ? levels.flatMap(level => {
         const effort = record(level)?.["effort"];
@@ -205,6 +207,8 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
           ? { supportsReasoningSummary: entry["supports_reasoning_summary_parameter"] } : {}),
         serviceTiers: Object.freeze(serviceTiers),
         ...(extraReasoningEfforts.length === 0 ? {} : { extraReasoningEfforts: Object.freeze(extraReasoningEfforts) }),
+        ...(typeof catalogDefaultEffort === "string"
+          ? { catalogDefaultEffort: catalogDefaultEffort === "none" ? "off" : catalogDefaultEffort } : {}),
       }),
     });
   }

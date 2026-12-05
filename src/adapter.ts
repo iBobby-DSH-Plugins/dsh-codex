@@ -29,6 +29,7 @@ import type { OpenAICodexCredentialStore } from "./store.ts";
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 import { OpenAICodexResponseRuntime } from "./responses.ts";
 import type { OpenAICodexResponseRuntimeOptions } from "./responses.ts";
+import { expandCodexReasoning, mergeCodexReasoning } from "./reasoning-display.ts";
 import { OpenAICodexReasoningUpdates } from "./reasoning-updates.ts";
 import type {
   ModelCatalogEntry,
@@ -237,14 +238,20 @@ export function migrateLegacyOpenAICodexReplayState(value: unknown): unknown {
   };
 }
 
-function migrateReplayHistory(options: GenerateOptions): GenerateOptions {
+function restoreReplayHistory(options: GenerateOptions): GenerateOptions {
   let changed = false;
   const messages = options.messages.map((message) => {
     if (
       message.role !== "assistant" ||
+      message.source.provider !== OPENAI_CODEX_PROVIDER ||
       message.source.replayState === undefined
     )
       return message;
+    const expanded = expandCodexReasoning(message);
+    if (expanded !== message) {
+      changed = true;
+      return expanded;
+    }
     const replayState = migrateLegacyOpenAICodexReplayState(
       message.source.replayState
     );
@@ -371,19 +378,21 @@ function withCatalogEfforts(
   capabilities: OpenAICodexModelCapabilities,
 ): PreparedAdapterCall["model"] {
   const extra = capabilities.extraReasoningEfforts;
-  if (extra === undefined) return model;
+  const efforts = [
+    ...model.reasoning?.efforts ?? [],
+    ...extra?.map(id => ({
+      id: ReasoningEffortId(id),
+      name: id.charAt(0).toUpperCase() + id.slice(1),
+    })) ?? [],
+  ];
+  if (efforts.length === 0) return model;
+  const defaultEffort = efforts.find(({ id }) => id === "high")?.id
+    ?? efforts.find(({ id }) => id === capabilities.catalogDefaultEffort)?.id
+    ?? efforts.find(({ id }) => id !== "off")?.id
+    ?? efforts[0]!.id;
   return {
     ...model,
-    reasoning: {
-      ...model.reasoning,
-      efforts: [
-        ...model.reasoning?.efforts ?? [],
-        ...extra.map(id => ({
-          id: ReasoningEffortId(id),
-          name: id.charAt(0).toUpperCase() + id.slice(1),
-        })),
-      ],
-    },
+    reasoning: { efforts, defaultEffort },
   };
 }
 
@@ -418,6 +427,7 @@ class OpenAICodexAdapter extends PiAiAdapter {
     stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
     options: GenerateOptions,
     capabilities: OpenAICodexModelCapabilities,
+    defaultEffort: GenerateOptions["reasoningEffort"],
   ): AsyncIterable<StreamChunk> {
     if (options.purpose === "compaction" && options.sessionId !== undefined) {
       const selection = this.readCompactionSelection?.(options.sessionId);
@@ -429,6 +439,9 @@ class OpenAICodexAdapter extends PiAiAdapter {
         options = effort === undefined ? request : { ...request, reasoningEffort: effort };
       }
     }
+    if (options.reasoningEffort === undefined && defaultEffort !== undefined) {
+      options = { ...options, reasoningEffort: defaultEffort };
+    }
     const release =
       options.purpose === "compaction"
         ? this.responses.enterCompaction(
@@ -438,12 +451,12 @@ class OpenAICodexAdapter extends PiAiAdapter {
           )
         : undefined;
     try {
-      yield* this.reasoning.stream(
-        migrateReplayHistory(options),
+      yield* mergeCodexReasoning(this.reasoning.stream(
+        restoreReplayHistory(options),
         (options.purpose === undefined || options.purpose === "compaction") && capabilities.supportsReasoningEffortUpdates,
         stream,
         capabilities.extraReasoningEfforts?.find(effort => effort === options.reasoningEffort),
-      );
+      ));
     } finally {
       release?.();
     }
@@ -457,9 +470,10 @@ class OpenAICodexAdapter extends PiAiAdapter {
     if (this.catalogModel(model) === undefined) await this.refreshCatalog?.();
     const capabilities = getOpenAICodexModelCapabilities(this.catalogModel(model));
     const prepared = await super.prepareCall(provider, model, signal);
+    const info = withCatalogEfforts(prepared.model, capabilities);
     return {
-      model: withCatalogEfforts(prepared.model, capabilities),
-      stream: (options) => this.streamPrepared(prepared.stream, options, capabilities),
+      model: info,
+      stream: (options) => this.streamPrepared(prepared.stream, options, capabilities, info.reasoning?.defaultEffort),
     };
   }
 
@@ -470,7 +484,8 @@ class OpenAICodexAdapter extends PiAiAdapter {
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    yield* this.streamPrepared(next => super.stream(next), options, getOpenAICodexModelCapabilities(this.catalogModel(options.model)));
+    const prepared = await this.prepareCall(options.provider, options.model, options.signal);
+    yield* prepared.stream(options);
   }
 
   resetResponses(): void {

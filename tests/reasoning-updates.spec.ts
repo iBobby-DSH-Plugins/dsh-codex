@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { AgentModel, agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { BlockAssembler, ReasoningEffortId, createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, RequestMessage, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, RequestMessage, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -123,18 +123,75 @@ async function adapterFixture(
   }), undefined, undefined, undefined, fetch, undefined, { ...provider, getModels: () => [selectedModel] },
   { connectWebSocket: rejectWebSocketUpgrade(426), ...readCompactionSelection === undefined ? {} : { readCompactionSelection } })
   const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, selectedModel.id)
-  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction', sessionId?: GenerateOptions['sessionId']) => {
+  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction', sessionId?: GenerateOptions['sessionId'], observe?: (chunk: StreamChunk) => void) => {
     const assembler = new BlockAssembler()
     for await (const chunk of prepared.stream({
       ...config, messages, ...purpose === undefined ? {} : { purpose }, ...sessionId === undefined ? {} : { sessionId },
-    })) assembler.push(chunk)
-    return assembler.message({ provider: OPENAI_CODEX_PROVIDER, model: config.model })
+    })) {
+      assembler.push(chunk)
+      observe?.(chunk)
+    }
+    return assembler.message({
+      provider: OPENAI_CODEX_PROVIDER, model: config.model,
+      ...assembler.replayState === undefined ? {} : { replayState: assembler.replayState },
+    })
   }
 }
 
 function configurationUpdate(effort: string) {
   return { type: 'configuration_update', reasoning: { effort } }
 }
+
+it('streams adjacent summaries without outer bold and replays each raw encrypted item in order', async () => {
+  const reasoningItem = (id: string, text: string) => ({
+    type: 'reasoning', id, encrypted_content: `encrypted-${id}`,
+    summary: text ? [{ type: 'summary_text', text }] : [],
+  })
+  const first = reasoningItem('rs_first', '**First summary**')
+  const second = reasoningItem('rs_second', 'Second summary')
+  const empty = reasoningItem('rs_empty', '')
+  const last = reasoningItem('rs_last', '**After commentary**\n\n**Keep** this **emphasis**')
+  const commentary = {
+    type: 'message', id: 'msg_note', role: 'assistant', status: 'completed', phase: 'commentary',
+    content: [{ type: 'output_text', text: 'Progress', annotations: [] }],
+  }
+  const added = (output_index: number, item: object) => ({ type: 'response.output_item.added', output_index, item })
+  const done = (output_index: number, item: object) => ({ type: 'response.output_item.done', output_index, item })
+  const delta = (output_index: number, delta: string) => ({ type: 'response.reasoning_summary_text.delta', output_index, delta })
+  const events = [
+    { type: 'response.created', response: { id: 'resp_grouped' } },
+    added(0, first), delta(0, '*'), delta(0, '*First'), added(1, second), delta(1, 'Second summary'),
+    delta(0, ' summary**'), done(0, first), done(1, second), added(2, empty), done(2, empty),
+    added(3, commentary), done(3, commentary), added(4, last),
+    delta(4, '**After commentary**\n\n'), delta(4, '**Keep** this **emphasis**'), done(4, last),
+    { type: 'response.completed', response: { id: 'resp_grouped', status: 'completed', output: [first, second, empty, commentary, last] } },
+  ]
+  const bodies: Record<string, unknown>[] = []
+  const stream = await adapterFixture(async (_url, init) => {
+    bodies.push(requestBody(init))
+    return bodies.length === 1 ? new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    }) : response()
+  })
+  const chunks: StreamChunk[] = []
+  const prompt = user('request')
+  const message = await stream(selection('high'), [prompt], undefined, undefined, chunk => chunks.push(chunk))
+  expect(chunks.filter(chunk => chunk.type === 'reasoning-delta')).toEqual([
+    { type: 'reasoning-delta', index: 0, text: 'First summary\nSecond summary' },
+    { type: 'reasoning-delta', index: 4, text: 'After commentary' },
+    { type: 'reasoning-delta', index: 4, text: '\n\n**Keep** this **emphasis**' },
+  ])
+  expect(message.content).toEqual([
+    { type: 'reasoning', text: 'First summary\nSecond summary' },
+    { type: 'text', text: 'Progress' },
+    { type: 'reasoning', text: 'After commentary\n\n**Keep** this **emphasis**' },
+  ])
+  const saved = JSON.parse(JSON.stringify(message)) as typeof message
+  await stream(selection('high'), [prompt, saved, user('continue')])
+  const input = bodies[1]?.['input'] as { type?: string }[]
+  expect(input.filter(item => item.type === 'reasoning')).toEqual([first, second, empty, last])
+  expect(input.map(item => item.type)).toEqual([undefined, 'reasoning', 'reasoning', 'reasoning', 'message', 'reasoning', undefined])
+})
 
 describe('Codex reasoning effort changes', () => {
   it.each(['text', 'native', 'fallback'] as const)('uses the current session effort for %s compaction, including an unused selection', async mode => {
@@ -174,14 +231,14 @@ describe('Codex reasoning effort changes', () => {
     expect(config.lastUsed.reasoningEffort).toBe('high')
     await check(selection('low'), 'medium')
     agentModel.select(selection())
-    await check(selection('low'), undefined)
+    await check(selection('low'), 'high')
     await check(selection('low'), 'low', otherId)
     expect(read.mock.calls).toEqual([[sessionId], [sessionId], [sessionId], [sessionId], [otherId]])
   })
 
-  it('distinguishes provider default, explicit Off, and a directory-specific effort on the wire', async () => {
+  it('distinguishes the directory default, explicit Off, and a custom effort on the wire', async () => {
     const [discovered] = parseOpenAICodexModels({ models: [{
-      slug: 'gpt-6.3-terra', visibility: 'list', use_responses_lite: true,
+      slug: 'gpt-6.3-terra', visibility: 'list', use_responses_lite: true, default_reasoning_level: 'low',
       supported_reasoning_levels: [{ effort: 'none' }, { effort: 'low' }, { effort: 'ultra' }],
     }] })
     if (discovered === undefined) throw new Error('Missing test model')
@@ -196,7 +253,7 @@ describe('Codex reasoning effort changes', () => {
     }
     await stream(selection('off', discovered.id), [user('summarize')], 'compaction')
     expect(bodies.map(body => body['reasoning'])).toEqual([
-      { context: 'all_turns', summary: 'auto' },
+      { context: 'all_turns', effort: 'low', summary: 'auto' },
       { context: 'all_turns', effort: 'none' },
       { context: 'all_turns', effort: 'ultra', summary: 'auto' },
       { context: 'all_turns', effort: 'none' },
