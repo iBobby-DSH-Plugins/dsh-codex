@@ -3,3 +3,6 @@ lib/
 *.tsbuildinfo
 .openai-codex-auth.json
 dist-package/
+
+# macOS Finder metadata
+.DS_Store
