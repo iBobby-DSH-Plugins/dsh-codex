@@ -214,15 +214,17 @@ describe('OpenAI Codex compaction request', () => {
     expect(body).toMatchObject({
       model: 'gpt-5.6-sol',
       store: false,
-      instructions: 'Preserve decisions and unresolved work.',
       include: ['reasoning.encrypted_content'],
       prompt_cache_key: 'session-compaction',
     })
     expect(body).not.toHaveProperty('max_output_tokens')
+    expect(body).not.toHaveProperty('instructions')
     expect(body.input).toEqual([
+      { role: 'developer', content: 'Preserve decisions and unresolved work.' },
       reasoningItem,
       {
         type: 'function_call',
+        status: 'completed',
         id: 'fc_1',
         call_id: 'call_1',
         name: 'read_file',
@@ -330,11 +332,12 @@ describe('OpenAI Codex compaction request', () => {
       store: false,
       stream: true,
       service_tier: 'priority',
-      instructions: 'Preserve durable context.',
       include: ['reasoning.encrypted_content'],
       reasoning: { effort: 'high', summary: 'concise' },
     })
+    expect(compactBody).not.toHaveProperty('instructions')
     expect(compactBody.input).toEqual([
+      { role: 'developer', content: 'Preserve durable context.' },
       { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] },
       { type: 'compaction_trigger' },
     ])
@@ -343,6 +346,7 @@ describe('OpenAI Codex compaction request', () => {
     expect(continuedBody.reasoning).toEqual({ effort: 'high', summary: 'detailed' })
     expect(new Headers(requests[1]!.init.headers).get('x-codex-routing-hint')).toBe('model=gpt-5.6-sol;tier=priority')
     expect(continuedBody.input).toEqual([
+      { role: 'developer', content: 'Preserve durable context.' },
       ...restoredOutput,
       { role: 'user', content: [{ type: 'input_text', text: 'continue' }] },
     ])
@@ -408,7 +412,9 @@ describe('OpenAI Codex compaction request', () => {
       'https://chatgpt.com/backend-api/codex/responses',
       'https://chatgpt.com/backend-api/codex/responses',
     ])
+    expect(requestJson(requests[1]!.init)).not.toHaveProperty('instructions')
     expect(requestJson(requests[1]!.init).input).toEqual([
+      { role: 'developer', content: 'Preserve durable context.' },
       { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] },
       { role: 'user', content: [{ type: 'input_text', text: 'Summarize the conversation.' }] },
     ])

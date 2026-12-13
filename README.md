@@ -20,16 +20,20 @@ Use a ChatGPT subscription in [DeepSeek Harness](https://github.com/deepseek-ai/
 
 ChatGPT subscription authentication and usage-based OpenAI API access are different products. This plugin uses the ChatGPT Codex backend only; it does not turn a subscription into a general-purpose OpenAI API credential.
 
+## Compatibility
+
+Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. Desktop startup confirmed activation. Live sign-in, inference and search were not tested.
+
 ## Install
 
-Install the prebuilt bundle from npm into the selected dsh profile:
+This fork is based on [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex). Install the prebuilt fork from its Git repository.
 
 ```sh
-dsh plugin --profile web add dsh-codex
+dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 dsh web
 ```
 
-From a DeepSeek Harness source checkout, use `pnpm dsh plugin --profile web add dsh-codex`. A local plugin checkout can still be installed with `link:/absolute/path/to/dsh-codex` for development.
+From a DeepSeek Harness source checkout, use `pnpm dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"`. A local plugin checkout can still be installed with `link:/absolute/path/to/dsh-codex` for development.
 
 Open **Settings → OpenAI Codex** and choose **Browser sign-in** or **Device code**. Browser sign-in shows an authorization link; click it to open the system browser, which returns to the dsh host's localhost callback when both run on the same machine. Device code works when the browser is on another machine. The account page shows live Codex quota bars and exact remaining percentages; exact credit balances or workspace limits appear only when the account API supplies them.
 
@@ -48,7 +52,7 @@ dsh plugin --profile web exec dsh-codex logout
 For `dsh-tui`, install the bundle into the same profile:
 
 ```sh
-dsh plugin --profile dsh-tui add dsh-codex
+dsh plugin --profile dsh-tui add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 ```
 
 After restarting the TUI, `/model` lists the `openai-codex` catalog. With no explicit route or saved selection, the TUI adopts the bundle's `gpt-5.6-sol` default. Use `/codex status|login|logout|usage|config` for the account and live settings, and `/codex set` to list available switches. `/codex login` shows a browser URL, and `/codex login device` shows a device code for remote terminals. The TUI's `/settings` also exposes Codex's scalar controls through the same dsh settings namespace. Model visibility and the proxy URL remain editable in Web Settings. Both front doors share credentials and live preferences.
@@ -174,7 +178,7 @@ Explicit shared files use in-process serialization, with no `.lock` or refresh-i
 
 ## Compatibility notes
 
-- Current source targets DSH `0.2.2-rc.5` with `@earendil-works/pi-ai` `1.3.0`. The target DSH CLI requires Node.js 24.9 or later. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
+- Current source targets DSH `0.3.0-rc.1` with `@earendil-works/pi-ai` `1.10.0`. The target DSH CLI requires Node.js `^24.22.3 || >=26.13.1`. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
 - The plugin runs on released dsh plugin surfaces and does not require a modified Harness checkout. It can generate attachments and save local output when installed alone.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.
 - The Codex endpoint does not enforce the ordinary Responses `max_output_tokens` field. Compaction works, but its configured summary cap cannot be imposed server-side on this route.

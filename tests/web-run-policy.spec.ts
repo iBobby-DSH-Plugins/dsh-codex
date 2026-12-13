@@ -3,21 +3,21 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ResolvedToolSet, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installWebRunPolicy } from '../src/web-run-policy.ts'
 
 const signal = new AbortController().signal
-const context = (agent: Agent, provider = 'openai-codex') => ({
-  agent, signal, modelSelection: { provider, model: 'test' },
-})
-
 let root: Context | undefined
 afterEach(async () => { await root?.fiber.dispose(); root = undefined })
 
@@ -26,8 +26,9 @@ async function fixture(mountImmediately = true) {
   root = ctx
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(WebRuntime)
@@ -54,8 +55,8 @@ async function fixture(mountImmediately = true) {
   }
   fillPreset(presetKey)
   const bindings = new WeakMap<Agent, ReturnType<typeof bindScopeParent>>()
-  const createAgent = (): Agent => {
-    const session = ctx.sessions.create()
+  const createAgent = async (): Promise<Agent> => {
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(crypto.randomUUID()) })
     const seed = { id: session.id, session, status: 'idle' }
     const scope = createScope(scopeOwner, seed)
     const agent = Object.assign(seed, { ctx: scope.ctx }) as unknown as Agent
@@ -63,9 +64,10 @@ async function fixture(mountImmediately = true) {
     ctx.effect(() => ctx.agents.enter(agent))
     return agent
   }
-  const first = createAgent()
+  const first = await createAgent()
   await ctx.agents.announce(first, 'startup')
-  const mount = () => ctx.plugin(Object.assign((policyCtx: Context) => installWebRunPolicy(policyCtx, {
+  let refresh = async () => {}
+  const mount = () => ctx.plugin(Object.assign((policyCtx: Context) => { refresh = installWebRunPolicy(policyCtx, {
     enabled: () => enabled,
     ready,
     createTool: fail => defineTool({
@@ -75,14 +77,14 @@ async function fixture(mountImmediately = true) {
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       async execute(_args, execution) { return await onTool(execution, fail) },
     }),
-  }), { inject: ['agents', 'tools', 'web'] }))
+  }) }, { inject: ['agents', 'tools', 'web'] }))
   const plugin = mountImmediately ? mount() : undefined
   if (plugin !== undefined) await plugin
   let ordinal = 0
   return {
-    ctx, first, ready, plugin, mount,
+    ctx, first, ready, plugin, mount, refresh: () => refresh(),
     async addAgent() {
-      const agent = createAgent()
+      const agent = await createAgent()
       await ctx.agents.announce(agent, 'startup')
       return agent
     },
@@ -100,10 +102,10 @@ async function fixture(mountImmediately = true) {
     authenticate(value: boolean) { accountReady = value },
     setNativeReadiness(value: boolean) { searchReady = value },
     onSearch(value: typeof onTool) { onTool = value },
-    async step(agent = first, provider?: string) { return await ctx.tools.resolve(context(agent, provider)) },
-    async call(agent: Agent, toolSet: ResolvedToolSet, name = 'web_run') {
+    async step(agent = first, _provider?: string) { return ToolStep.capture(ctx.tools, agent) },
+    async call(agent: Agent, toolSet: ToolStep, name = 'web_run') {
       const batch = await ctx.tools.execute({
-        agent, toolSet, signal,
+        agent, toolStep: toolSet, signal,
         calls: [{ type: 'tool-call', name, id: ToolCallId(`search-${++ordinal}`), arguments: '{}' }],
       })
       return batch.results[0]?.result
@@ -111,8 +113,8 @@ async function fixture(mountImmediately = true) {
   }
 }
 
-function names(step: ResolvedToolSet, agent: Agent): string[] {
-  return [...step.view(agent).keys()].sort()
+function names(step: ToolStep, agent: Agent): string[] {
+  return step.declarations.map(t=>t.name).sort()
 }
 
 describe('Codex web_run tool admission', () => {
@@ -124,6 +126,7 @@ describe('Codex web_run tool admission', () => {
     expect(names(native, app.first)).toEqual(['web_fetch', 'web_search'])
     expect(await app.call(app.first, native, 'web_search')).toMatchObject({ isError: false, value: 'web_search' })
 
+    await app.refresh()
     const codex = await app.step()
     expect(names(codex, app.first)).toEqual(['web_run'])
     expect(app.ready).toHaveBeenCalledTimes(1)
@@ -131,24 +134,25 @@ describe('Codex web_run tool admission', () => {
     expect(names(await app.step(other, 'deepseek-official'), other)).toEqual(['web_run'])
 
     app.enable(false)
+    await app.refresh()
     expect(names(codex, app.first)).toEqual(['web_run'])
     expect(names(await app.step(), app.first)).toEqual(['web_fetch', 'web_search'])
   })
 
-  it('uses native availability for unauthenticated accounts and keeps a single mode across asynchronous readiness', async () => {
+  it('leaves native tools untouched when signed out and ignores stale readiness after disable', async () => {
     const app = await fixture()
-    app.enable(true)
     app.authenticate(false)
-    app.setNativeReadiness(false)
-    expect(names(await app.step(), app.first)).toEqual(['web_fetch'])
-
-    let finish!: (value: boolean) => void
-    app.ready.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const pending = app.step()
+    app.enable(true)
+    await app.refresh()
+    expect(names(await app.step(), app.first)).toEqual(['web_fetch','web_search'])
+    const gate = Promise.withResolvers<boolean>()
+    app.ready.mockImplementationOnce(() => gate.promise)
+    const pending = app.refresh()
     app.enable(false)
-    finish(true)
-    expect(names(await pending, app.first)).toEqual(['web_run'])
-    expect(names(await app.step(), app.first)).toEqual(['web_fetch'])
+    await app.refresh()
+    gate.resolve(true)
+    await pending
+    expect(names(await app.step(), app.first)).toEqual(['web_fetch','web_search'])
   })
 
   it('restores only native fetch after a request error, isolates sessions, and retries in a new turn', async () => {
@@ -156,6 +160,7 @@ describe('Codex web_run tool admission', () => {
     const agent = app.first
     const other = await app.addAgent()
     app.enable(true)
+    await app.refresh()
     agent.session.append('turn/start', { turn: 1 })
     other.session.append('turn/start', { turn: 1 })
     const fails = vi.fn(async (execution: ToolExecution, fail: (execution: ToolExecution) => void) => {
@@ -170,6 +175,8 @@ describe('Codex web_run tool admission', () => {
     expect(fails).toHaveBeenCalledTimes(1)
 
     app.ready.mockClear()
+    agent.session.append('step/start', { turn: 1, step: 1 })
+    agent.session.append('step/end', { turn: 1, step: 1 })
     const fallback = await app.step()
     expect(names(fallback, agent)).toEqual(['web_fetch'])
     expect(app.ready).not.toHaveBeenCalled()
@@ -183,6 +190,7 @@ describe('Codex web_run tool admission', () => {
   it('leaves the tool available after an ordinary argument error and restores native definitions on unload', async () => {
     const app = await fixture()
     app.enable(true)
+    await app.refresh()
     app.first.session.append('turn/start', { turn: 1 })
     app.onSearch(async () => { throw new Error('invalid arguments') })
     expect(await app.call(app.first, await app.step())).toMatchObject({ isError: true })
@@ -197,6 +205,7 @@ describe('Codex web_run tool admission', () => {
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     app.enable(true)
+    await app.refresh()
     agent.session.append('turn/start', { turn: 1 })
     app.onSearch(async (execution, fail) => {
       entered.resolve()
@@ -223,7 +232,7 @@ describe('Codex web_run tool admission', () => {
     app.ctx.emit('tools/change')
     expect(names(initial, agent)).toEqual(['web_fetch', 'web_search'])
     app.replacePreset(agent, 'new-search')
-    expect(await app.call(agent, initial, 'web_search')).toMatchObject({ isError: false, value: 'web_search' })
+    expect(await app.call(agent, initial, 'web_search')).toMatchObject({ isError: true })
     agent.session.append('step/end', { turn: 1, step: 1 })
     expect(await app.call(agent, await app.step(), 'web_search')).toMatchObject({ isError: false, value: 'new-search' })
   })
@@ -237,6 +246,7 @@ describe('Codex web_run tool admission', () => {
     app.status(agent, 'running')
     app.enable(true)
     await app.mount()
+    await app.refresh()
     expect(names(initial, agent)).toEqual(['web_fetch', 'web_search'])
     expect(await app.call(agent, initial, 'web_search')).toMatchObject({ isError: false, value: 'web_search' })
     agent.session.append('step/end', { turn: 1, step: 1 })

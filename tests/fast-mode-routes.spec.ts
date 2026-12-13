@@ -14,7 +14,7 @@ const store = {} as OpenAICodexCredentialStore
 
 interface CapturedRoute {
   path: string
-  handler(req: IncomingMessage, res: ServerResponse): Promise<void> | void
+  handler(req: IncomingMessage, res: ServerResponse, peer?: { principal: { kind: string } }): Promise<void> | void
 }
 
 function routes(registry = new FastModeRegistry(), policy?: ImageToolPolicy): CapturedRoute[] {
@@ -22,7 +22,7 @@ function routes(registry = new FastModeRegistry(), policy?: ImageToolPolicy): Ca
   const ctx = {
     webServer: {
       register(route: CapturedRoute) {
-        captured.push(route)
+        captured.push({ ...route, handler: (req, res, peer = { principal: { kind: 'owner' } }) => route.handler(req, res, peer) })
         return () => undefined
       },
     },

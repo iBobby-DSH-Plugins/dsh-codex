@@ -134,6 +134,8 @@ function responsesPayload(
   summary: ReasoningSummary,
 ): JsonRecord {
   const { reasoning: originalReasoning, stream_options: originalStreamOptions, ...result } = payload
+  // The subscription endpoint controls its output budget, including on summary calls.
+  delete result['max_output_tokens']
   const reasoning = isRecord(originalReasoning) ? { ...originalReasoning } : {}
   const streamOptions = isRecord(originalStreamOptions) ? { ...originalStreamOptions } : {}
   const supportsSummary = getOpenAICodexModelCapabilities(model).supportsReasoningSummary
@@ -788,7 +790,6 @@ export class OpenAICodexResponseRuntime {
       model,
       { ...context, messages },
       CODEX_TOOL_CALL_PROVIDERS,
-      { includeSystemPrompt: false },
     ))
     const compat = model.compat as { supportsStrictMode?: boolean; supportsOpenAIGrammarTools?: boolean } | undefined
     const supportsStrictMode = compat?.supportsStrictMode ?? true
@@ -809,7 +810,7 @@ export class OpenAICodexResponseRuntime {
       store: false,
       stream: true,
       input: [...input, { type: 'compaction_trigger' }],
-      instructions: getCurrentSystemPrompt(messages),
+      // pi-ai 1.10 renders the effective system context once as a developer input item.
       ...tools === undefined ? {} : { tools },
       tool_choice: 'auto',
       parallel_tool_calls: true,
@@ -822,7 +823,13 @@ export class OpenAICodexResponseRuntime {
     }
     const lite = codexModel(model) && this.runtimeOptions.usesResponsesLite?.(model.id, model) === true
     const transformed = this.runtimeOptions.transformPayload?.(rawPayload, model, true) ?? rawPayload
-    const retained = retainedCompactionInput(Array.isArray(transformed['input']) ? transformed['input'] : input)
+    // pi-ai prepends the current developer instructions again on resume. Keep all
+    // other developer messages, including changes made later in the transcript.
+    const items = Array.isArray(transformed['input']) ? transformed['input'] : input
+    const first = items[0]
+    const leadingPrompt = isRecord(first) && first['role'] === 'developer' &&
+      first['content'] === getCurrentSystemPrompt(messages)
+    const retained = retainedCompactionInput(leadingPrompt ? items.slice(1) : items)
     let supplied: unknown = responsesPayload(transformed, lite, model, reasoningSummary)
     if (options?.onPayload !== undefined) {
       supplied = await options.onPayload(supplied, model) ?? supplied

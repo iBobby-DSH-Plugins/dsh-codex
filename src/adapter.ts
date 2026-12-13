@@ -594,7 +594,8 @@ export function createOpenAICodexAdapter(
       // input guard. Reusing the 1GiB sanity ceiling keeps pathological history
       // bounded without evicting normal image turns at an arbitrary 20MiB.
       maxRequestImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
-      requestImageMaxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      requestImageBudgetCount: 20,
       maxRequestImages: 50,
       imageOffloadCountQuantum: 10,
       retryPolicy: OPENAI_CODEX_RETRY_POLICY,

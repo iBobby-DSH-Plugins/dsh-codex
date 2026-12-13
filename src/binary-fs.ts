@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
-import type { FileSystem, FsTarget, FsVersion, FsWriteIntent } from '@deepseek-ai/dsh-fs'
+import type { FsTarget, FsVersion, FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
 /** Result returned by binary publication. */
@@ -12,16 +12,6 @@ export interface FsBytesWriteOutcome {
   operation: 'create' | 'update'
   version: FsVersion
   bytes: number
-}
-
-type BinaryWritableFileSystem = FileSystem & {
-  writeBytes(
-    target: FsTarget,
-    content: Uint8Array,
-    expected?: FsWriteIntent,
-    signal?: AbortSignal,
-    sandboxPolicy?: SandboxPolicyView,
-  ): Promise<FsBytesWriteOutcome>
 }
 
 interface SandboxPolicyView {
@@ -174,9 +164,6 @@ export async function writeWorkspaceBytes(
   const policy = resolveSandboxPolicy(ctx, exec)
   const protocol = new URL(ctx.fs.fileUrl(target)).protocol
   if (protocol === 'file:') return writeLocalBytes(ctx, exec, target, content, expected, policy)
-  const writer = ctx.fs as Partial<BinaryWritableFileSystem>
-  if (typeof writer.writeBytes !== 'function') {
-    throw new Error(`the active ${protocol} filesystem cannot save binary output; update its provider or omit output_path`)
-  }
-  return writer.writeBytes(target, content, expected, exec.signal, policy)
+  const outcome = await ctx.fs.writeBytes(target, content, expected, exec.signal, policy)
+  return { ...outcome, bytes: content.byteLength }
 }

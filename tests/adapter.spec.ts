@@ -67,7 +67,7 @@ describe("OpenAI Codex adapter policy", () => {
     expect(profile).toMatchObject({
       maxRequestImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
       requestImagePixelBudget: OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET,
-      requestImageMaxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
     });
     expect(OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET).toBe(
       OPENAI_CODEX_HIGH_DETAIL_MAX_PATCHES * OPENAI_CODEX_IMAGE_PATCH_SIZE ** 2
@@ -139,7 +139,8 @@ describe("OpenAI Codex adapter policy", () => {
     await resolved?.readImageRequest(ref, {
       width: 6400,
       height: 400,
-      maxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      imageTargetBytes: 4096,
     });
 
     expect(readImageRequest).toHaveBeenCalledWith(
@@ -147,7 +148,8 @@ describe("OpenAI Codex adapter policy", () => {
       {
         width: 2048,
         height: 128,
-        maxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+        maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+        imageTargetBytes: 4096,
       },
       undefined
     );

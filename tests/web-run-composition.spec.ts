@@ -6,12 +6,15 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import { expect, it, vi } from 'vitest'
 import * as Codex from '../src/index.ts'
@@ -33,8 +36,9 @@ it('composes the settings, account verification, Codex search, and turn-local fe
 
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(LlmRuntime)
@@ -59,7 +63,7 @@ it('composes the settings, account verification, Codex search, and turn-local fe
         async execute() { return name },
       }))
     }
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(crypto.randomUUID()) })
     const subject = { id: session.id, session, status: 'idle' }
     const agent = Object.assign(subject, { ctx: createScope(owner, subject).ctx }) as unknown as Agent
     bindScopeParent(agent, preset)
@@ -68,8 +72,8 @@ it('composes the settings, account verification, Codex search, and turn-local fe
     await ctx.plugin(Codex)
 
     const signal = new AbortController().signal
-    const step = async (provider: string) => ctx.tools.resolve({ agent, modelSelection: { provider, model: 'test' }, signal })
-    const names = (tools: ResolvedToolSet) => [...tools.view(agent).keys()].sort()
+    const step = async (_provider: string) => ToolStep.capture(ctx.tools, agent)
+    const names = (tools: ToolStep) => tools.declarations.map(t=>t.name).sort()
     const original = await step('deepseek-official')
     expect(names(original)).toEqual(['web_fetch', 'web_search'])
     ctx.openAICodex.refreshSettings({ useCodexSearch: true })
@@ -79,16 +83,20 @@ it('composes the settings, account verification, Codex search, and turn-local fe
     await ctx.openAICodex.credentials.modify(Codex.OPENAI_CODEX_PROVIDER, async () => ({
       type: 'oauth', access, refresh: 'unused', accountId: 'test-account', expires: Date.now() + 3_600_000,
     }))
+    ctx.openAICodex.accountChanged()
+    await vi.waitFor(() => expect(ctx.tools.get('web_run', agent)).toBeDefined())
     agent.session.append('turn/start', { turn: 1 })
+    agent.session.append('step/start', { turn: 1, step: 1 })
     const active = await step('deepseek-official')
     expect(names(original)).toEqual(['web_fetch', 'web_search'])
     expect(names(active)).toEqual(['web_run'])
-    const batch = await ctx.tools.execute({ agent, signal, toolSet: active, calls: [{
+    const batch = await ctx.tools.execute({ agent, signal, toolStep: active, calls: [{
       type: 'tool-call', name: 'web_run', id: ToolCallId('search-1'),
       arguments: JSON.stringify({ weather: [{ location: 'Edmonton' }] }),
     }] })
+    agent.session.append('step/end', { turn: 1, step: 1 })
     expect(batch.results[0]?.result.isError).toBe(true)
-    expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([Codex.OPENAI_CODEX_USAGE_URL, Codex.OPENAI_CODEX_SEARCH_URL])
+    expect(fetch.mock.calls.map(([input]) => String(input)).filter(url => url.startsWith("https://chatgpt.com/"))).toEqual([Codex.OPENAI_CODEX_USAGE_URL, Codex.OPENAI_CODEX_SEARCH_URL])
     expect(names(await step('deepseek-official'))).toEqual(['web_fetch'])
 
     agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

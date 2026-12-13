@@ -3,9 +3,9 @@ import { dirname, join, parse as parsePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const COMPATIBILITY_SCHEMA_VERSION = 1 as const
-export const SUPPORTED_NODE_RANGE = '^22.19.0 || >=24.0.0'
-export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.2.2-rc.5'
-export const SUPPORTED_PI_AI_VERSION = '1.3.0'
+export const SUPPORTED_NODE_RANGE = '^24.22.3 || >=26.13.1'
+export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1'
+export const SUPPORTED_PI_AI_VERSION = '1.10.0'
 export const PI_AI_PACKAGE = '@earendil-works/pi-ai'
 
 export const DSH_PLUGIN_API_PACKAGES = [
@@ -109,8 +109,9 @@ function nodeStatus(value: string | null | undefined): CompatibilityStatus {
   const parsed = parseNodeVersion(value)
   if (parsed === undefined) return 'unknown'
   const [major, minor, patch] = parsed
-  if (major === 22) return minor > 19 || (minor === 19 && patch >= 0) ? 'compatible' : 'incompatible'
-  return major >= 24 ? 'compatible' : 'incompatible'
+  const supported = major === 24 ? minor > 22 || (minor === 22 && patch >= 3)
+    : major > 26 || (major === 26 && (minor > 13 || (minor === 13 && patch >= 1)))
+  return supported ? 'compatible' : 'incompatible'
 }
 
 function packageEntry(

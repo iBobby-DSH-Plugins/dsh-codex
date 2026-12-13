@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import type { Context } from "@deepseek-ai/cordis";
-import type {} from "@deepseek-ai/dsh-host-webserver";
+import type { WebRoute } from "@deepseek-ai/dsh-host-webserver";
 import {
   loginOpenAICodex,
   logoutOpenAICodex,
@@ -904,8 +904,20 @@ export function registerOpenAICodexAuthRoutes(
       json(res, 403, { error: decision.error });
       return false;
     };
+    // A paired device can authenticate to the Host without owning the OAuth store.
+    const registerOwnerRoute = (route: WebRoute) => ctx.webServer.register({
+      ...route,
+      auth: "required",
+      handler(req, res, peer) {
+        if (peer?.principal.kind !== "owner") {
+          json(res, 403, { error: "owner access required" });
+          return;
+        }
+        return route.handler(req, res, peer);
+      },
+    });
     const routes = [
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_STATUS_PATH,
         handler: async (req, res) => {
@@ -915,7 +927,7 @@ export function registerOpenAICodexAuthRoutes(
           json(res, 200, await auth.status());
         },
       }),
-      ...(proxySettings?.watchUsage === undefined ? [] : [ctx.webServer.register({
+      ...(proxySettings?.watchUsage === undefined ? [] : [registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_USAGE_EVENTS_PATH,
         handler: async (req, res) => {
@@ -954,7 +966,7 @@ export function registerOpenAICodexAuthRoutes(
           send(": connected\n\n");
         },
       })]),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_LOGIN_PATH,
         handler: async (req, res) => {
@@ -982,7 +994,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_CANCEL_PATH,
         handler: async (req, res) => {
@@ -997,7 +1009,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_LOGOUT_PATH,
         handler: async (req, res) => {
@@ -1012,7 +1024,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_FAST_MODE_PATH,
         handler: async (req, res) => {
@@ -1057,7 +1069,7 @@ export function registerOpenAICodexAuthRoutes(
       ...(imageTools === undefined
         ? []
         : [
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_SEARCH_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1076,7 +1088,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_IMAGE_TOOL_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1103,7 +1115,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_RESPONSE_API_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1125,7 +1137,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_CONTEXT_WINDOW_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1147,7 +1159,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_MODEL_CATALOG_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1171,7 +1183,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_FAST_MODE_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1197,7 +1209,7 @@ export function registerOpenAICodexAuthRoutes(
       ...(proxySettings === undefined
         ? []
         : [
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_PROXY_SETTINGS_PATH,
               handler: async (req, res) => {

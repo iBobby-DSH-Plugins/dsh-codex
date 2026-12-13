@@ -110,6 +110,12 @@ export const DEFAULT_FAST_MODE_PREFERENCES: FastModePreferences = {
 export class ImageToolPolicy {
   private current: OpenAICodexPreferences;
   private persist: ((patch: Partial<OpenAICodexPreferences>) => Promise<void>) | undefined;
+  private readonly searchWatchers = new Set<() => void>();
+  watchSearch(listener: () => void): () => void {
+    this.searchWatchers.add(listener);
+    return () => { this.searchWatchers.delete(listener); };
+  }
+
   private readonly proxyWatchers = new Set<() => void>();
   private modelCatalogUpdates = Promise.resolve();
   private readonly resolveModelCatalog: () => readonly ModelCatalogEntry[];
@@ -333,7 +339,9 @@ export class ImageToolPolicy {
     const proxyChanged =
       next.proxyMode !== this.current.proxyMode ||
       next.proxyUrl !== this.current.proxyUrl;
+    const searchChanged = next.useCodexSearch !== this.current.useCodexSearch;
     this.current = next;
+    if (searchChanged) for (const listener of this.searchWatchers) listener();
     if (proxyChanged) {
       for (const listener of this.proxyWatchers) listener();
     }

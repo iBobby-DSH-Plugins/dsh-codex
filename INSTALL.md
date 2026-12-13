@@ -4,11 +4,11 @@ This is the complete installation procedure for Codex, Claude Code, and other au
 
 ## Objective
 
-Install the public `dsh-codex` bundle into the requested DeepSeek Harness profile, enable its model route, preserve unrelated user configuration, and verify non-secret login state. Codex search is optional and defaults to off.
+Install this fork of `dsh-codex` into the requested DeepSeek Harness profile, enable its model route, preserve unrelated user configuration, and verify non-secret login state. Codex search is optional and defaults to off.
 
 ## Defaults
 
-- **Package:** install `dsh-codex` from the configured npm registry. Use a local checkout only when the user explicitly supplies one for development.
+- **Package:** use the prebuilt iBobby-DSH-Plugins fork. Use a local checkout only when the user explicitly supplies one for development.
 - **Profile:** use the user-named profile; otherwise use `web`.
 - **Launcher:** prefer an installed `dsh`. From a DeepSeek Harness source checkout, run commands in that checkout and replace `dsh` with `pnpm dsh`.
 - **Search mode:** use `live` unless the user requests `cached` or `indexed`.
@@ -34,13 +34,13 @@ Run `dsh --version` or `dsh --help`. From a source checkout, run `pnpm dsh --ver
 For the default Web profile:
 
 ```sh
-dsh plugin --profile web add dsh-codex
+dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 ```
 
 From a Harness source checkout:
 
 ```sh
-pnpm dsh plugin --profile web add dsh-codex
+pnpm dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 ```
 
 If the user explicitly supplied a local checkout, first require `package.json`, `cordis.patch.yml`, `lib/index.js`, `lib/client.js`, and `lib/bin.js`, and require `package.json.name` to equal `dsh-codex`. Then install its normalized absolute path, using forward slashes on Windows:
@@ -128,7 +128,7 @@ Do not report OAuth URLs, authorization codes, token timestamps, account ids, or
 
 ## Failure handling
 
-- **Package not found:** confirm the registry is `https://registry.npmjs.org/` and retry the exact package name `dsh-codex`.
+- **Package not found:** verify the Git URL and access to the fork.
 - **Executable not found:** run `dsh plugin --profile <profile> why dsh-codex`, then repeat the add command.
 - **Client entry missing:** confirm the installed package contains `lib/client.js`, restart dsh, and repeat composition validation.
 - **Duplicate provider:** remove only a manually configured `llm-pi-ai.providers.openai-codex` route.
@@ -141,11 +141,7 @@ Do not report OAuth URLs, authorization codes, token timestamps, account ids, or
 
 ## Updating
 
-```sh
-dsh plugin --profile web update dsh-codex
-```
-
-Restart dsh and repeat composition, login-status, and Web verification. A local `link:` installation follows its checkout and is reconciled by repeating the local add command instead.
+Use the plugin manager to select a newer compatible revision of this fork. For a linked checkout, rebuild it locally. Restart the Host and verify the installed source and sign-in state.
 
 ## Removal
 

@@ -276,6 +276,7 @@ export function apply(ctx: Context, config: Config): void {
   }).entry?.options?.id ?? name;
   const credentials = new OpenAICodexCredentialStore(config.credentialFile);
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init), credentials);
+  let refreshSearch: (() => void) | undefined;
   const searchReadiness = new WebRunReadiness(credentials, (input, init) => service.proxy.fetch(input, init));
   let registration: AdapterRegistrationHandle | undefined;
   const announceCatalog = (): void => { registration?.replace([OPENAI_CODEX_PROVIDER]); };
@@ -301,6 +302,7 @@ export function apply(ctx: Context, config: Config): void {
     credentials,
     onAccountChanged() {
       searchReadiness.reset();
+      refreshSearch?.();
       modelProvider.invalidateCatalog();
       if (registration !== undefined) {
         adapter.resetResponses();
@@ -399,7 +401,7 @@ export function apply(ctx: Context, config: Config): void {
     adapter.closeResponses();
   }, 'dsh-openai-codex: Responses runtime');
   ctx.inject(["tools", "agents"], (toolCtx) => {
-    installWebRunPolicy(toolCtx, {
+    const refresh = installWebRunPolicy(toolCtx, {
       enabled: () => service.searchPreferences().useCodexSearch,
       ready: searchReadiness.check,
       createTool: onRequestError => webRunTool({
@@ -416,6 +418,12 @@ export function apply(ctx: Context, config: Config): void {
         },
       }),
     });
+    const notify = () => { void refresh().catch(error => toolCtx.logger.warn("Codex search readiness failed", error)); };
+    refreshSearch = notify;
+    toolCtx.effect(() => {
+      const stop = service.policy.watchSearch(notify);
+      return () => { stop(); if (refreshSearch === notify) refreshSearch = undefined; };
+    }, "dsh-openai-codex: search preferences");
   });
   ctx.inject(["webServer"], (webCtx) =>
     registerOpenAICodexAuthRoutes(

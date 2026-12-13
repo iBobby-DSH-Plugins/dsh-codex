@@ -76,7 +76,7 @@ function abortableLogin(interaction: AuthInteraction): Promise<void> {
 
 interface CapturedRoute {
   path: string
-  handler(req: IncomingMessage, res: ServerResponse): Promise<void> | void
+  handler(req: IncomingMessage, res: ServerResponse, peer?: { principal: { kind: string } }): Promise<void> | void
 }
 
 function captureRoutes(
@@ -93,7 +93,7 @@ function captureRoutes(
   const ctx = {
     webServer: {
       register(route: CapturedRoute) {
-        routes.push(route)
+        routes.push({ ...route, handler: (req, res, peer = { principal: { kind: 'owner' } }) => route.handler(req, res, peer) })
         return () => undefined
       },
     },
@@ -153,6 +153,17 @@ afterEach(async () => {
 })
 
 describe('OpenAI Codex Web OAuth boundary', () => {
+  it('denies a paired non-owner before dispatching account operations', async () => {
+    const routes = captureRoutes()
+    expect(routes.length).toBeGreaterThan(0)
+    for (const route of routes) {
+      const res = response()
+      await route.handler(request({}), res, { principal: { kind: 'device' } })
+      expect(res.observed.status).toBe(403)
+    }
+    expect(mocked.status).not.toHaveBeenCalled()
+  })
+
   it('validates reasoning summary patches and rejects the removed transport setting', async () => {
     let settings = DEFAULT_RESPONSE_API_PREFERENCES
     const updateResponseApi = vi.fn(async (patch: Partial<ResponseApiPreferences>) => {

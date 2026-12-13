@@ -20,16 +20,20 @@
 
 ChatGPT 订阅认证与按量计费的 OpenAI API 是不同产品。本插件只使用 ChatGPT Codex 后端，不会把订阅转换成通用 OpenAI API 凭据。
 
+## 兼容性
+
+已验证 DSH 0.3.0-rc.1 的源码、自动化检查及隔离 Web 会话。Desktop 已确认插件启用，未使用真实账户登录、推理或搜索。
+
 ## 安装
 
-从 npm 把预构建 bundle 安装到选定的 dsh profile：
+本仓库基于 [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex)。使用本分支的预构建包。
 
 ```sh
-dsh plugin --profile web add dsh-codex
+dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 dsh web
 ```
 
-从 DeepSeek Harness 源码 checkout 运行时，使用 `pnpm dsh plugin --profile web add dsh-codex`。开发插件时仍可用 `link:/absolute/path/to/dsh-codex` 安装本地 checkout。
+从 DeepSeek Harness 源码 checkout 运行时，使用 `pnpm dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"`。开发插件时仍可用 `link:/absolute/path/to/dsh-codex` 安装本地 checkout。
 
 打开 **设置 → OpenAI Codex**，选择 **浏览器登录** 或 **设备码登录**。浏览器登录会给出授权链接；点击后在系统浏览器完成授权。当浏览器和 dsh 宿主位于同一台机器时，localhost 回调会完成登录；远端浏览器可以使用设备码。账号页面会显示实时 Codex 额度进度条与精确剩余百分比；只有账号接口提供信用余额或工作区限额时，才会一并显示精确数值。
 
@@ -48,7 +52,7 @@ dsh plugin --profile web exec dsh-codex logout
 在 `dsh-tui` 中使用时，把 bundle 安装到同一个 profile：
 
 ```sh
-dsh plugin --profile dsh-tui add dsh-codex
+dsh plugin --profile dsh-tui add "git+https://github.com/iBobby-DSH-Plugins/dsh-codex.git"
 ```
 
 重新启动 TUI 后，`/model` 会列出 `openai-codex` 的模型。没有显式模型配置或已保存选择时，TUI 会采用 bundle 注册的 `gpt-5.6-sol`。`/codex status|login|logout|usage|config` 用于管理账号与查看配置，可用开关可通过 `/codex set` 查看。`/codex login` 会给出浏览器链接，远端终端可用 `/codex login device` 获取设备码。TUI 的 `/settings` 也通过同一个 dsh 设置命名空间编辑 Codex 的标量设置。模型可见性与代理 URL 在 Web 设置页编辑。两个界面共用凭据和实时偏好。
@@ -174,7 +178,7 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 
 ## 兼容性说明
 
-- 当前源码面向 DSH `0.2.2-rc.5` 和 `@earendil-works/pi-ai` `1.3.0`。目标 DSH CLI 需要 Node.js 24.9 或更新版本。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
+- 当前源码面向 DSH `0.3.0-rc.1` 和 `@earendil-works/pi-ai` `1.10.0`。目标 DSH CLI 需要 Node.js `^24.22.3 || >=26.13.1`。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
 - 插件只使用已发布的 dsh 插件表层，不要求修改版 Harness checkout。单独安装时即可生成附件并保存本地输出。
 - ChatGPT 套餐资格、模型权限、配额及后端行为由 OpenAI 控制，可能发生变化。
 - Codex 端点不执行普通 Responses 的 `max_output_tokens` 字段。压缩可以工作，但该路由无法在服务端落实配置的摘要上限。
