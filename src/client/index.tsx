@@ -70,7 +70,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'openai-codex',
-    order: 15,
+    order: 1000,
     label: () => t('nav'),
     inject: (): OpenAICodexSettingsInjected => ({ t }),
   }, OpenAICodexSettings))

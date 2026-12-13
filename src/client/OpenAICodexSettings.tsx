@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { Button, IconChevronDownOutlineRegular, Menu, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Input, IconChevronDownOutlineRegular, Menu, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { OpenAICodexUsage } from "../usage.ts";
 import type {
   FastModePreferences,
@@ -63,14 +63,14 @@ export type OpenAICodexSettingsProps = Partial<OpenAICodexSettingsInjected>;
 const pageStyle: CSSProperties = {
   display: "flex",
   flexDirection: "column",
-  gap: 18,
+  gap: 24,
   maxWidth: 720,
 };
 const titleStyle: CSSProperties = {
   margin: 0,
-  fontSize: 20,
-  lineHeight: "28px",
-  fontWeight: 600,
+  fontSize: 16,
+  lineHeight: "24px",
+  fontWeight: 500,
   color: "var(--dsw-alias-label-primary)",
 };
 const bodyStyle: CSSProperties = {
@@ -84,9 +84,9 @@ const cardStyle: CSSProperties = {
   flexDirection: "column",
   gap: 14,
   padding: "18px 20px",
-  border: "1px solid var(--dsw-alias-border-l2)",
-  borderRadius: 12,
-  background: "var(--dsw-alias-bg-module-platform)",
+  border: "0.5px solid var(--dsw-alias-settings-card-stroke)",
+  borderRadius: "var(--dsw-radius-xl)",
+  background: "var(--dsw-alias-settings-card-fill)",
 };
 const rowStyle: CSSProperties = {
   display: "flex",
@@ -102,24 +102,6 @@ const statusStyle: CSSProperties = {
   fontSize: 15,
   fontWeight: 500,
   color: "var(--dsw-alias-label-primary)",
-};
-const buttonStyle: CSSProperties = {
-  boxSizing: "border-box",
-  minHeight: 34,
-  padding: "6px 14px",
-  border: "1px solid var(--dsw-alias-border-l2)",
-  borderRadius: 18,
-  background: "var(--dsw-alias-bg-layer-1)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  fontSize: 14,
-  cursor: "pointer",
-};
-const primaryButtonStyle: CSSProperties = {
-  ...buttonStyle,
-  borderColor: "var(--dsw-alias-button-primary-fill)",
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-primary-foreground)",
 };
 const errorStyle: CSSProperties = {
   ...bodyStyle,
@@ -342,7 +324,7 @@ function ModelRow({ model, checked, busy, automatic, onChange, onWindowChange, o
       <th scope="row" style={{ ...modelIdStyle, fontWeight: 400 }}>{model.id}</th>
       <td style={modelCellStyle}>{model.name}</td>
       <td style={modelCellStyle}>
-        <input
+        <Input
           type="text"
           inputMode="decimal"
           aria-label={t("modelWindowLabel", { name: model.name })}
@@ -921,7 +903,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
         <h2 id="openai-codex-settings-title" style={titleStyle}>
           {t("title")}
         </h2>
-        <p style={{ ...bodyStyle, marginTop: 6 }}>{t("intro")}</p>
+        <p style={{ ...bodyStyle, marginTop: 4, color: "var(--dsw-alias-label-tertiary)" }}>{t("intro")}</p>
       </div>
       <div style={cardStyle}>
         <div style={rowStyle}>
@@ -933,36 +915,36 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           status.status ===
             "remote-web-origin-not-trusted" ? null : status.status ===
             "signed-in" ? (
-            <button
+            <Button
               type="button"
-              style={buttonStyle}
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 void signOut();
               }}>
               {busy ? t("working") : t("logout")}
-            </button>
+            </Button>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
+              <Button
                 type="button"
-                style={primaryButtonStyle}
+                variant="primary"
                 disabled={busy || (status.status === "signing-in" && challenge?.method === "device_code")}
                 onClick={() => { void signIn("browser"); }}>
                 {busy ? t("working") : t("loginBrowser")}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                style={buttonStyle}
+                variant="outline"
                 disabled={busy || (status.status === "signing-in" && challenge?.method === "browser")}
                 onClick={() => { void signIn("device_code"); }}>
                 {t("loginDeviceCode")}
-              </button>
+              </Button>
               {status.status === "signing-in" ? (
-                <button type="button" style={buttonStyle} disabled={busy}
+                <Button type="button" variant="outline" disabled={busy}
                   onClick={() => { void cancelSignIn(); }}>
                   {t("cancelLogin")}
-                </button>
+                </Button>
               ) : null}
             </div>
           )}
@@ -992,14 +974,14 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
             <p style={bodyStyle}>{t("remoteOriginCommandHelp")}</p>
             <code style={commandStyle}>{trustedOriginCommand}</code>
             <div style={rowStyle}>
-              <button
+              <Button
                 type="button"
-                style={buttonStyle}
+                variant="outline"
                 onClick={() => {
                   void copyTrustedOriginCommand();
                 }}>
                 {copied ? t("remoteOriginCopied") : t("remoteOriginCopy")}
-              </button>
+              </Button>
               {copyFailed ? (
                 <span style={errorStyle}>{t("remoteOriginCopyFailed")}</span>
               ) : null}
@@ -1070,7 +1052,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
           <label htmlFor="openai-codex-proxy-url" style={statusStyle}>
             {t("proxyUrl")}
           </label>
-          <input
+          <Input
             id="openai-codex-proxy-url"
             type="url"
             inputMode="url"
@@ -1084,15 +1066,15 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
               setProxySaved(false);
             }}
           />
-          <button
+          <Button
             type="button"
-            style={primaryButtonStyle}
+            variant="primary"
             disabled={proxy === undefined || proxyBusy}
             onClick={() => {
               void updateProxy({ proxyUrl: proxyDraft });
             }}>
             {proxyBusy ? t("working") : t("proxySave")}
-          </button>
+          </Button>
         </div>
         <p style={bodyStyle}>{t("proxyUrlHint")}</p>
         {proxyError === undefined ? null : (
@@ -1190,7 +1172,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
                 if (saved) setCustomImageModel(undefined);
               });
             }}>
-              <input
+              <Input
                 type="text"
                 aria-label={t("imageModelSlug")}
                 placeholder={t("imageModelSlug")}
@@ -1203,10 +1185,10 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
                 value={customImageModel ?? savedImageModel}
                 onChange={event => setCustomImageModel(event.currentTarget.value)}
               />
-              <button type="submit" style={buttonStyle} disabled={imageSettingsDisabled
+              <Button type="submit" variant="outline" disabled={imageSettingsDisabled
                 || !isImageModelSlug(customImageSlug) || customImageSlug === savedImageModel}>
                 {t("imageSave")}
-              </button>
+              </Button>
             </form>
           )}
         </div>
@@ -1236,7 +1218,7 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
             });
           }}>
             <label htmlFor="openai-codex-image-api-key" style={statusStyle}>{t("imageApiKeyService")}</label>
-            <input
+            <Input
               id="openai-codex-image-api-key"
               type="password"
               autoComplete="new-password"
@@ -1249,9 +1231,9 @@ export function OpenAICodexSettings({ t }: OpenAICodexSettingsProps) {
               value={imageApiKey}
               onChange={event => setImageApiKey(event.currentTarget.value)}
             />
-            <button type="submit" style={buttonStyle} disabled={imageSettingsDisabled || imageApiKey.trim().length < 10}>
+            <Button type="submit" variant="outline" disabled={imageSettingsDisabled || imageApiKey.trim().length < 10}>
               {t("imageSave")}
-            </button>
+            </Button>
           </form>
         )}
         <div style={toggleRowStyle}>

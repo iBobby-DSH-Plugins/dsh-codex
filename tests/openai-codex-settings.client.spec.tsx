@@ -18,6 +18,7 @@ import type { OpenAICodexSettingsKey } from "../src/client/locales.ts";
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", async () => {
   const { forwardRef } = await import("react");
   return {
+    Input: "input",
     Button: forwardRef<HTMLButtonElement, ComponentProps<typeof Button>>(
       ({ variant: _variant, ...props }, ref) => <button ref={ref} type="button" {...props} />,
     ),
