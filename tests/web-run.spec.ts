@@ -75,6 +75,12 @@ function call(messages: readonly Message[] = [], signal = new AbortController().
 }
 
 describe('web_run Codex search protocol', () => {
+  it('keeps the selected Astra model for supported literature queries', async () => {
+    const { tool, fetch } = await setup({ model: 'gpt-6.3-astra' })
+    await tool.execute({ literature_search_query: [{ q: 'reference' }] }, call())
+    expect(JSON.parse(fetch.mock.calls[0]![1]?.body as string).model).toBe('gpt-6.3-astra')
+  })
+
   it('sends every command in one batch and retains text, media references, and structured results', async () => {
     const { tool, fetch } = await setup({ resolveLiteratureModel: () => 'gpt-6.2-astra' })
     const args = {

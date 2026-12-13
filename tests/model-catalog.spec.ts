@@ -60,10 +60,13 @@ describe("Codex model catalog", () => {
     const models = parseOpenAICodexModels({ models: [
       { slug: "gpt-6.2-astra", visibility: "list", supported_reasoning_levels: levels },
       { slug: "gpt-6.1-terra", visibility: "list" },
-      { slug: "gpt-6.3-astra", visibility: "list", supported_reasoning_levels: levels },
+      { slug: "gpt-6.3-astra", visibility: "list", max_context_window: 872_000, input_modalities: ["text", "image", "audio"], supported_reasoning_levels: levels },
+      { slug: "gpt-7-astra", visibility: "list", supported_reasoning_levels: levels },
       { slug: "gpt-reserve", visibility: "hide", supported_reasoning_levels: levels },
     ] });
-    expect(models.map(model => model.id)).toEqual(["gpt-6.3-astra", "gpt-6.1-terra", "gpt-6.2-astra"]);
+    expect(models.map(model => model.id)).toEqual(["gpt-7-astra", "gpt-6.1-terra", "gpt-6.3-astra", "gpt-6.2-astra"]);
+    expect(models.find(m => m.id === "gpt-6.3-astra")?.contextWindow).toBe(872_000);
+    expect(models.find(m => m.id === "gpt-6.3-astra")?.codex?.supportsAudio).toBe(true);
     const provider = { ...openaiCodexProvider(), getModels: () => models };
     const adapter = createOpenAICodexAdapter(
       new OpenAICodexCredentialStore(), () => undefined,
@@ -74,7 +77,8 @@ describe("Codex model catalog", () => {
     for (const [id, efforts] of [
       ["gpt-6.2-astra", standard],
       ["gpt-6.1-terra", ["off", ...standard]],
-      ["gpt-6.3-astra", ["off", "minimal", "ultra"]],
+      ["gpt-6.3-astra", standard],
+      ["gpt-7-astra", ["off", "minimal", "ultra"]],
     ] as const) {
       const resolved = await adapter.resolveModel("openai-codex", id);
       const prepared = await adapter.prepareCall("openai-codex", id);

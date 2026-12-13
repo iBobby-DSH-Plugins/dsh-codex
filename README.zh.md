@@ -13,6 +13,7 @@
 - 可实时覆盖 dsh 用于上下文用量显示与压缩策略的客户端窗口容量
 - 经标准 LLM 服务运行的流式响应、工具调用、推理回放、提示词缓存与 dsh 压缩
 - 可选的 `web_run` 工具，使用 Codex 独立联网搜索
+- GPT-6.3 Astra 原生音频理解、视频抽帧分析和三项运行时技能
 - 可选择 GPT Image 后端的 `imagegen` 工具，支持工作区／会话参考图和自动工作区输出
 - 复用 dsh Web 输入框的粘贴和拖放图片能力
 - 在 Web 输入框提供按会话生效的 Fast Mode 开关与紧凑的每周额度指示器
@@ -22,7 +23,7 @@ ChatGPT 订阅认证与按量计费的 OpenAI API 是不同产品。本插件只
 
 ## 兼容性
 
-已验证 DSH 0.3.0-rc.1 的源码、自动化检查及隔离 Web 会话。Desktop 已确认插件启用，未使用真实账户登录、推理或搜索。
+已验证 DSH 0.3.0-rc.1 的源码、自动化检查及隔离 Web 会话。Desktop 已确认插件启用。媒体工具已通过 DSH 运行时、合成片段及已登录的 Codex 订阅实测，新增功能尚未在 Desktop 界面操作。
 
 ## 安装
 
@@ -87,7 +88,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 ## 上下文窗口
 
-在 **设置 → OpenAI Codex → 模型选择器中显示的模型** 中，可以逐个修改上下文窗口。输入 `512` 表示 512,000 tokens，按 Enter 或离开输入框保存，留空恢复默认。Terra 默认 500K，Luna 默认 300K，Daybreak、Astra、Sol 和其他模型默认 1M。已经配置的全局 `contextWindow` 仍是未设置单模型覆盖值时的兜底。
+在 **设置 → OpenAI Codex → 模型选择器中显示的模型** 中，可以逐个修改上下文窗口。输入 `512` 表示 512,000 tokens，按 Enter 或离开输入框保存，留空恢复默认。Terra 默认 500K，Luna 默认 300K，Daybreak、Astra、Sol 和其他模型默认 1M。GPT-6.3 Astra 的默认窗口还受目录上限约束，验证时为 872K。已经配置的全局 `contextWindow` 仍是未设置单模型覆盖值时的兜底。
 
 列表先显示各后缀系列的最新模型，接着显示 Daybreak。剩余的 `gpt-数字-单词` 型号按版本降序分组，同组依次显示 Astra、Sol、Terra、Luna，再显示其他后缀。其余型号按 slug 降序排在末尾。
 
@@ -102,6 +103,16 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 - **整个 dsh** 把代理应用到整个进程，并覆盖 OAuth；其他插件的请求也会受影响。关闭后会恢复插件覆盖前的宿主策略。
 
 代理 URL 支持 `http://` 与 `https://`。留空时依次使用 `DSH_CODEX_PROXY`，以及标准的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 与 `NO_PROXY` 环境变量。默认模式是 **跟随 dsh**，因此安装插件不会静默改变整个进程的 dispatcher。
+
+## 音频与视频
+
+选择 `openai-codex` 下的 GPT-6.3 Astra，上传文件或提供可读路径，然后要求转写、梳理时间线或分析指定片段。插件注册 `audio-understanding`、`video-understanding` 和 `imagegen` 三项运行时技能。前两项对应的工具要求当前账号目录为该型号同时声明音频和图片输入。
+
+每次 `audio_understanding` 或 `video_understanding` 调用都会将选中的媒体和问题单独发给当前 Codex 模型，消耗订阅额度。源文件上限为 128 MiB。音频走原生 `input_audio`，可直传不超过 50 MiB、20 分钟的 WAV、MP3、M4A、Ogg 或音频 WebM。长录音可用 `start_seconds` 和 `duration_seconds` 指定片段。来源二选一，`path` 指向可读文件，`recent_file` 为 1 时选最近一次用户文件附件。
+
+Responses 接口拒绝直接传入 MP4。插件在本地为每个时间段抽取最多 12 帧，有音轨时一并发送。仅分析画面时可设 `include_audio` 为 false。抽帧可能遗漏短暂事件。视频、音频转换及分段提取需要 DSH 宿主安装支持 fd 协议和 Opus 编码的 FFmpeg 与 ffprobe。
+
+实测支持 `low`、`medium`、`high`、`xhigh` 和 `max` 五档思考深度。订阅接口拒绝 `off`、`none`、`minimal`、`ultra` 和 `persistent`，其中后两项虽在目录中列出，无法直接作为深度参数发送。
 
 ## 图片
 

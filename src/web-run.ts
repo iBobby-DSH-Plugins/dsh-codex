@@ -13,7 +13,7 @@ export const WEB_RUN_TOOL_NAME = 'web_run'
 const SEARCH_REQUEST_TIMEOUT_MS = 55_000
 // Codex budgets about four UTF-8 bytes per token for the 1k-token assistant tail.
 const ASSISTANT_CONTEXT_BYTES = 4_000
-const LITERATURE_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra']
+const LITERATURE_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']
 
 const RESULT_SCHEMA = {
   type: 'object', additionalProperties: false,

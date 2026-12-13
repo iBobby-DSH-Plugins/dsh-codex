@@ -13,6 +13,7 @@ Use a ChatGPT subscription in [DeepSeek Harness](https://github.com/deepseek-ai/
 - a live client-side context-window capacity override for dsh's token meter and compaction policy
 - streaming, tool calls, reasoning replay, prompt caching, and dsh compaction through the normal LLM service
 - an optional `web_run` tool using Codex standalone search
+- native audio and sampled video analysis for GPT-6.3 Astra, plus three runtime skills
 - an `imagegen` tool with a selectable GPT Image backend, workspace or conversation reference images, and automatic workspace output
 - browser image input through dsh's existing paste and drop controls
 - a per-conversation Fast Mode switch and compact weekly quota indicator in the Web composer
@@ -22,7 +23,7 @@ ChatGPT subscription authentication and usage-based OpenAI API access are differ
 
 ## Compatibility
 
-Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. Desktop startup confirmed activation. Live sign-in, inference and search were not tested.
+Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. Desktop startup confirmed activation. The media tools were verified with synthetic clips and a signed-in Codex subscription through the DSH runtime. The new features have not been exercised in Desktop.
 
 ## Install
 
@@ -87,7 +88,7 @@ The checkboxes and `models` setting control discovery only. A hidden model alrea
 
 ## Context window
 
-Edit the context window in each row of **Settings → OpenAI Codex → Models shown in the selector**. Enter `512` for 512,000 tokens. Press Enter or leave the field to save. Clear it to restore the default. Terra defaults to 500K, Luna to 300K, and Daybreak, Astra, Sol, and other models to 1M. Existing global `contextWindow` values remain a fallback for rows without a manual override.
+Edit the context window in each row of **Settings → OpenAI Codex → Models shown in the selector**. Enter `512` for 512,000 tokens. Press Enter or leave the field to save. Clear it to restore the default. Terra defaults to 500K, Luna to 300K, and Daybreak, Astra, Sol, and other models to 1M. For GPT-6.3 Astra the default also respects the catalog maximum (872K at verification). Existing global `contextWindow` values remain a fallback for rows without a manual override.
 
 The first group contains the newest model in each suffix family, followed by Daybreak models. Remaining `gpt-version-family` models are grouped by descending version, with Astra, Sol, Terra, and Luna first within each group. Other slugs appear last in descending order.
 
@@ -102,6 +103,16 @@ Open **Settings → OpenAI Codex → Network proxy** to select one of three scop
 - **All dsh** applies the proxy process-wide, including OAuth; requests from other plugins are affected too. Turning it off restores the policy that was active before this plugin overrode it.
 
 The URL accepts `http://` and `https://` proxies. Leave it blank to use `DSH_CODEX_PROXY`, then the standard `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` environment variables. The default mode is **Follow dsh**, so installing the plugin never silently changes the process dispatcher.
+
+## Audio and video
+
+Select GPT-6.3 Astra on `openai-codex` and attach a recording or specify a readable file path. Ask for a transcript, a timeline, or a description of a particular interval. The runtime skills are `audio-understanding`, `video-understanding`, and `imagegen`. The first two tools require an account catalog advertising both audio and image input for this model.
+
+Each `audio_understanding` or `video_understanding` call sends selected media and the question to the current Codex model in a separate request that consumes quota. Files are limited to 128 MiB. Audio is sent as native `input_audio`. For direct audio input use WAV, MP3, M4A, Ogg or audio WebM up to 50 MiB and 20 minutes. Use `start_seconds` and `duration_seconds` for shorter windows. Select one source with `path` or `recent_file` (1 for the latest user file).
+
+The Responses endpoint rejects direct MP4 input. The plugin locally samples up to 12 frames per window and includes the soundtrack when available. Set `include_audio` to false for visual-only inspection. Sampling can miss brief events. Video, audio conversion and interval extraction require FFmpeg and ffprobe with the fd protocol and Opus encoding on the DSH host.
+
+Verified reasoning levels are `low`, `medium`, `high`, `xhigh` and `max`. The subscription endpoint rejected `off`, `none`, `minimal`, `ultra` and `persistent`, even though the last two appear in the catalog.
 
 ## Images
 

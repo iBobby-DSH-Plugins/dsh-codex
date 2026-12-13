@@ -4,6 +4,7 @@ import type { OpenAICodexRemoteCatalogOptions } from "./model-catalog-remote.ts"
 
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 
+export const ASTRA_MEDIA_MODEL = "gpt-6.3-astra";
 const EMPTY_MODELS: readonly OpenAICodexModel[] = [];
 const REMOTE_CATALOG_TTL_MS = 5 * 60_000;
 const REMOTE_CATALOG_RETRY_MS = 60_000;
@@ -11,9 +12,10 @@ const STANDARD_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const EFFORTS_WITH_NONE = ["none", ...STANDARD_EFFORTS] as const;
 const PI_THINKING_LEVELS = ["off", "minimal", ...STANDARD_EFFORTS] as const;
 
-// Model-specific reasoning.effort validators on Codex Responses Lite, 2026-12-01.
+// Model-specific reasoning.effort validators on Codex Responses Lite. GPT-6.3 Astra verified 2026-12-13.
 // These overrides only apply to exact slugs returned by the authenticated catalog.
 const VERIFIED_REASONING_EFFORTS = new Map<string, readonly string[]>([
+  [ASTRA_MEDIA_MODEL, STANDARD_EFFORTS],
   ["gpt-6.2-astra", STANDARD_EFFORTS],
   ["gpt-6.2-sol", STANDARD_EFFORTS],
   ["gpt-6.1-sol", STANDARD_EFFORTS],
@@ -32,6 +34,7 @@ const VERIFIED_REASONING_EFFORTS = new Map<string, readonly string[]>([
 export interface OpenAICodexModelCapabilities {
   readonly useResponsesLite: boolean;
   readonly supportsReasoningEffortUpdates: boolean;
+  readonly supportsAudio?: boolean;
   readonly supportsReasoningSummary?: boolean;
   readonly serviceTiers?: readonly string[];
   readonly extraReasoningEfforts?: readonly string[];
@@ -181,7 +184,9 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
       }
       if (efforts.includes("none")) thinkingLevelMap.off = "none";
     }
-    const contextWindow = defaultWindow(id);
+    const maxWindow = entry["max_context_window"];
+    const contextWindow = id === ASTRA_MEDIA_MODEL && positiveInteger(maxWindow)
+      ? Math.min(defaultWindow(id), maxWindow) : defaultWindow(id);
     const maxOutputTokens = entry["max_output_tokens"];
     const advertisedTiers = entry["service_tiers"];
     const serviceTiers = Array.isArray(advertisedTiers) ? advertisedTiers.flatMap(tier => {
@@ -201,6 +206,7 @@ export function parseOpenAICodexModels(document: unknown): readonly OpenAICodexM
       reasoning: efforts === undefined || efforts.length > 0,
       ...(efforts === undefined ? {} : { thinkingLevelMap }),
       codex: Object.freeze({
+        ...(Array.isArray(modalities) && modalities.includes("audio") ? { supportsAudio: true } : {}),
         useResponsesLite: entry["use_responses_lite"] === true,
         supportsReasoningEffortUpdates: entry["supports_reasoning_effort_updates"] === true,
         ...(typeof entry["supports_reasoning_summary_parameter"] === "boolean"

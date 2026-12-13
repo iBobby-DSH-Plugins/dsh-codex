@@ -32,6 +32,12 @@ Native compaction intercepts calls with `GenerateOptions.purpose === 'compaction
 
 The ChatGPT Codex route does not apply the ordinary Responses output-token limit. Compaction still uses the catalog context capacity and standard checkpoint replacement, but the configured summary token cap cannot be enforced server-side on this route.
 
+## Media routing
+
+DSH projects general attachments to text handles before adapter dispatch. The two media tools read a selected session attachment by verified stream or a workspace file through the current working-directory and filesystem services. Account and model changes refresh an AgentToolRegistry. Execution rechecks the route after local decoding.
+
+A separate `codex-media` LLM request carries a fresh marker in one user message. Only its asynchronous scope can replace that marker with native audio and timestamped images on the first-party Responses transport. The auxiliary call bypasses compaction and WebSocket continuation reuse. Only its textual answer and evidence summary are returned to the parent. Runtime skills use the host registry and follow its normal precedence and disposal.
+
 ## Images
 
 Codex models inherit their declared input modalities from the provider catalog. The existing dsh Web composer already converts pasted or dropped images into durable attachments, so the browser plugin only adds account settings and does not replace the composer.

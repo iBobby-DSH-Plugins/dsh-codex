@@ -23,13 +23,15 @@ import {
   openAICodexModelCatalog,
 } from "./adapter.ts";
 import { registerOpenAICodexAuthRoutes } from "./auth-routes.ts";
+import { installMedia } from "./media.ts";
+import { installMediaSkills } from "./media-skills.ts";
 import { imagegenTool } from "./imagegen.ts";
 import { DEFAULT_AUTOMATIC_MODEL_SELECTION, DEFAULT_SEARCH_PREFERENCES, ImageToolPolicy } from "./tool-policy.ts";
 import { FastModeRegistry } from "./fast-mode.ts";
 import { webRunTool } from "./web-run.ts";
 import { installWebRunPolicy } from "./web-run-policy.ts";
 import { WebRunReadiness } from "./web-run-readiness.ts";
-import { getOpenAICodexModelCapabilities } from "./model-catalog.ts";
+import { ASTRA_MEDIA_MODEL, getOpenAICodexModelCapabilities } from "./model-catalog.ts";
 import { installReasoningUpdates } from "./reasoning-updates.ts";
 import { DEFAULT_REASONING_SUMMARY, REASONING_SUMMARIES } from "./reasoning-summary.ts";
 import type { ReasoningSummary } from "./reasoning-summary.ts";
@@ -276,10 +278,11 @@ export function apply(ctx: Context, config: Config): void {
   }).entry?.options?.id ?? name;
   const credentials = new OpenAICodexCredentialStore(config.credentialFile);
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init), credentials);
+  let refreshMedia: (() => void) | undefined;
   let refreshSearch: (() => void) | undefined;
   const searchReadiness = new WebRunReadiness(credentials, (input, init) => service.proxy.fetch(input, init));
   let registration: AdapterRegistrationHandle | undefined;
-  const announceCatalog = (): void => { registration?.replace([OPENAI_CODEX_PROVIDER]); };
+  const announceCatalog = (): void => { registration?.replace([OPENAI_CODEX_PROVIDER]); refreshMedia?.(); };
   const refreshCatalog = async (etag?: string): Promise<void> => {
     if (await modelProvider.refreshCatalog(etag)) announceCatalog();
   };
@@ -438,6 +441,13 @@ export function apply(ctx: Context, config: Config): void {
       refreshCatalog,
     )
   );
+  ctx.inject(["skills"], installMediaSkills);
+  ctx.inject(["tools", "fs", "attachments", "agents", "workingDirectory"], (mediaCtx) => {
+    refreshMedia = installMedia(mediaCtx, () =>
+      modelProvider.getModels().some(model => model.id === ASTRA_MEDIA_MODEL
+        && model.input.includes("image") && getOpenAICodexModelCapabilities(model).supportsAudio));
+    mediaCtx.effect(() => () => { refreshMedia = undefined; }, "dsh-codex: media visibility");
+  });
   ctx.inject(["tools", "fs", "attachments"], (toolCtx) => {
     toolCtx.tools.register(
       imagegenTool(toolCtx, credentials, imageTools, service.proxy.fetch)

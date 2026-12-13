@@ -5,6 +5,7 @@ import {
   getCurrentSystemPrompt,
   getCurrentTools,
 } from '@earendil-works/pi-ai'
+import { isMediaRequest, nativeMediaPayload } from './media.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   AssistantMessage,
@@ -583,12 +584,12 @@ export class OpenAICodexResponseRuntime {
     options?: SimpleStreamOptions,
   ): AssistantMessageEventStream {
     const key = sessionKey(options?.sessionId)
-    const compaction = (this.compactionCalls.get(key) ?? 0) > 0
+    const compaction = !isMediaRequest() && (this.compactionCalls.get(key) ?? 0) > 0
     const preferences = this.preferences()
     if (compaction && preferences.useNativeCompaction) {
       return this.nativeCompactionStream(provider, model, context, preferences.reasoningSummary, options)
     }
-    return this.standardStream(provider, model, context, options, preferences.reasoningSummary, !compaction)
+    return this.standardStream(provider, model, context, options, preferences.reasoningSummary, !compaction && !isMediaRequest())
   }
 
   private standardStream(
@@ -631,7 +632,7 @@ export class OpenAICodexResponseRuntime {
             init: request,
             ...sessionId === undefined ? {} : { sessionId },
             ...retryScope === undefined ? {} : { retryScope },
-            reuseContext: options?.cacheRetention !== 'none',
+            reuseContext: !isMediaRequest() && options?.cacheRetention !== 'none',
             ...options?.signal === undefined ? {} : { signal: options.signal },
             ...options?.websocketConnectTimeoutMs === undefined ? {} : { connectionTimeout: options.websocketConnectTimeoutMs },
             ...options?.timeoutMs === undefined ? {} : { idleTimeout: options.timeoutMs },
@@ -676,7 +677,7 @@ export class OpenAICodexResponseRuntime {
         const input = Array.isArray(payload['input']) ? expandNativeCompactionMarkers(payload['input']) : payload['input']
         const expanded = { ...payload, input }
         const custom = this.runtimeOptions.transformPayload?.(expanded, model, false) ?? expanded
-        const transformed = firstParty ? responsesPayload(custom, lite, model, reasoningSummary) : custom
+        const transformed = firstParty ? responsesPayload(nativeMediaPayload(custom, model.id), lite, model, reasoningSummary) : custom
         const supplied = await options?.onPayload?.(transformed, payloadModel) ?? transformed
         if (!firstParty) return supplied
         if (!isRecord(supplied)) throw new Error('OpenAI Codex generated a non-object Responses payload')

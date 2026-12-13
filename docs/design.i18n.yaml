@@ -1,4 +1,4 @@
 # Bilingual-pair consistency record for the design document. Re-record with:
 #   git hash-object docs/design.md docs/design.zh.md
-design.md: c09f355b0fdbf34aac1e3bd01541028fb818df75
-design.zh.md: 1eb0a977b8da81211e121721cd0d0c3b475f2035
+design.md: d6c29bb761cdadf37463c2152dda5cdc16fc830f
+design.zh.md: 20163f740694da7efbe17cedfd52d7ca9f08fda3

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOpenAICodexAdapter } from '../src/adapter.ts'
 import { parseOpenAICodexModels, type OpenAICodexModel } from '../src/model-catalog.ts'
 import { installReasoningUpdates, OpenAICodexReasoningUpdates } from '../src/reasoning-updates.ts'
+import { analyzeMedia } from '../src/media.ts'
 import { OPENAI_CODEX_PROVIDER, OpenAICodexCredentialStore } from '../src/store.ts'
 import { rejectWebSocketUpgrade } from './codex-websocket-fixture.ts'
 
@@ -123,7 +124,7 @@ async function adapterFixture(
   }), undefined, undefined, undefined, fetch, undefined, { ...provider, getModels: () => [selectedModel] },
   { connectWebSocket: rejectWebSocketUpgrade(426), ...readCompactionSelection === undefined ? {} : { readCompactionSelection } })
   const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, selectedModel.id)
-  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction', sessionId?: GenerateOptions['sessionId'], observe?: (chunk: StreamChunk) => void) => {
+  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction' | 'codex-media', sessionId?: GenerateOptions['sessionId'], observe?: (chunk: StreamChunk) => void) => {
     const assembler = new BlockAssembler()
     for await (const chunk of prepared.stream({
       ...config, messages, ...purpose === undefined ? {} : { purpose }, ...sessionId === undefined ? {} : { sessionId },
@@ -191,6 +192,38 @@ it('streams adjacent summaries without outer bold and replays each raw encrypted
   const input = bodies[1]?.['input'] as { type?: string }[]
   expect(input.filter(item => item.type === 'reasoning')).toEqual([first, second, empty, last])
   expect(input.map(item => item.type)).toEqual([undefined, 'reasoning', 'reasoning', 'reasoning', 'message', 'reasoning', undefined])
+})
+
+it('forwards all five verified Astra levels including max through DSH and isolates native media from replay', async () => {
+  const [astra] = parseOpenAICodexModels({ models: [{
+    slug: 'gpt-6.3-astra', visibility: 'list', use_responses_lite: true,
+    input_modalities: ['text', 'image', 'audio'], supported_reasoning_levels: [{ effort: 'persistent' }],
+  }] })
+  if (!astra) throw new Error('Missing Astra fixture')
+  const bodies: Record<string, unknown>[] = []
+  const stream = await adapterFixture(async (_url, init) => {
+    bodies.push(requestBody(init))
+    return response()
+  }, false, astra)
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max']
+  for (const effort of levels) await stream(selection(effort, astra.id), [user('ok')])
+  expect(bodies.map(body => (body.reasoning as { effort: string }).effort)).toEqual(levels)
+  const ctx = { llm: { async *stream(options: GenerateOptions) {
+    const captured: StreamChunk[] = []
+    await stream(selection('max', astra.id), options.messages, 'codex-media', options.sessionId, chunk => captured.push(chunk))
+    yield* captured
+  } } } as unknown as Context
+  const route = selection('max', astra.id)
+  const run = (label: string) => analyzeMedia(ctx, { session: { id: label } } as unknown as Agent, route, {
+    summary: label, parts: [{ type: 'input_audio', audio_url: 'data:audio/wav;base64,' + label }],
+  }, 'listen', new AbortController().signal)
+  expect(await Promise.all([run('aaaa'), run('bbbb')])).toEqual(['aaaa\nok', 'bbbb\nok'])
+  const requests = bodies.slice(5).map(body => JSON.stringify(body.input))
+  expect(requests.filter(body => body.includes('aaaa'))).toHaveLength(1)
+  expect(requests.filter(body => body.includes('bbbb'))).toHaveLength(1)
+  expect(requests.every(body => body.includes('input_audio') && !body.includes('[codex-media:'))).toBe(true)
+  await stream(route, [user('ordinary request')])
+  expect(JSON.stringify(bodies.at(-1))).not.toContain('input_audio')
 })
 
 describe('Codex reasoning effort changes', () => {
