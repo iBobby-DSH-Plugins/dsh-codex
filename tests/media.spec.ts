@@ -18,7 +18,7 @@ import { installMedia } from '../src/media.ts'
 import { Context } from '@deepseek-ai/cordis'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { expect, it } from 'vitest'
-import { prepareMedia } from '../src/media-input.ts'
+import { inspectMedia, planWindow, renderWindow } from '../src/media-input.ts'
 import { installMediaSkills } from '../src/media-skills.ts'
 
 it('loads all three packaged media skills and removes them on dispose', async () => {
@@ -31,7 +31,7 @@ it('loads all three packaged media skills and removes them on dispose', async ()
     for (const skill of skills) {
       const definition = await ctx.skills.get(skill.name)
       expect(definition?.provider).toBe('dsh-codex')
-      expect(definition?.content).toContain(skill.name.replaceAll('-', '_'))
+      expect(definition?.content).toContain(skill.name === 'video-understanding' ? 'video_view' : skill.name.replaceAll('-', '_'))
       expect(definition?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
     }
     await scope.dispose()
@@ -39,14 +39,19 @@ it('loads all three packaged media skills and removes them on dispose', async ()
   } finally { await ctx.fiber.dispose() }
 })
 
-it('uses native audio bytes, refuses invalid windows and respects cancellation', async () => {
-  const signal = new AbortController().signal
-  const wav = Buffer.from('RIFF0000WAVEsynthetic')
-  expect((await prepareMedia(wav, 'speech.wav', 'audio', signal)).parts)
-    .toEqual([{ type: 'input_audio', audio_url: 'data:audio/wav;base64,' + wav.toString('base64') }])
-  await expect(prepareMedia(wav, 'speech.wav', 'audio', signal, -1)).rejects.toThrow('nonnegative')
-  await expect(prepareMedia(wav, 'speech.wav', 'audio', signal, 0, 0)).rejects.toThrow('positive')
-  await expect(prepareMedia(wav, 'speech.wav', 'audio', AbortSignal.abort())).rejects.toThrow()
+it('binds pagination to the recording and options and rejects invalid sampling', () => {
+  const info = { duration: 1300, width: 120, height: 64, fps: 5, bytes: 32, has_audio: true, has_video: true }
+  const first = planWindow('a', info, { start: 1, end: 12, fps: 3 })
+  expect(first).toMatchObject({ start: 1, end: 5 })
+  const options = { start: 1, end: 12, fps: 3, cursor: first.next_cursor! }
+  expect(planWindow('a', info, options)).toMatchObject({ start: 5, end: 9 })
+  expect(() => planWindow('b', info, options)).toThrow('Cursor')
+  expect(() => planWindow('a', info, { ...options, fps: 4 })).toThrow('Cursor')
+  expect(() => planWindow('a', info, { resolution: 8192 })).toThrow()
+  expect(() => planWindow('a', info, { fps: 0 })).toThrow()
+  expect(() => planWindow('a', info, { start: -1 })).toThrow()
+  expect(() => planWindow('a', info, { start: 1, end: 1 })).toThrow()
+  expect(planWindow('a', info, { modalities: ['audio'] }).end).toBe(600)
 })
 
 const ffmpeg = spawnSync('ffmpeg', ['-protocols'], { encoding: 'utf8' })
@@ -64,15 +69,25 @@ it.skipIf(!ffmpeg.stdout?.includes('  fd') || spawnSync('ffprobe', ['-version'])
       } finally { rmSync(dir, { recursive: true }) }
     }
     const source = clip(true)
-    const media = await prepareMedia(source, 'clip.mkv', 'video', signal, 1, 2)
+    const meta = await inspectMedia(source, signal)
+    expect(meta).toMatchObject({ duration: 4, width: 64, height: 64, has_audio: true, has_video: true })
+    const media = await renderWindow(source, planWindow('s', meta, { start: 1, end: 3 }), signal)
     expect(media.summary).toContain('1.000–3.000')
-    expect(media.parts.filter(p => p.type === 'input_image')).toHaveLength(8)
-    expect(media.parts.at(-1)).toMatchObject({ type: 'input_audio', audio_url: expect.stringMatching(/^data:audio\/ogg;base64,/) })
-    const muted = await prepareMedia(source, 'clip.mkv', 'video', signal, 0, 1, false)
-    expect(muted.summary).toContain('omitted')
-    expect(muted.parts.some(p => p.type === 'input_audio')).toBe(false)
-    expect((await prepareMedia(clip(false), 'silent.mkv', 'video', signal)).summary).toContain('No audio track')
-    await expect(prepareMedia(source, 'clip.mkv', 'video', signal, 5)).rejects.toThrow('outside media')
+    expect(media.parts.filter(p => 'mime' in p && p.mime === 'image/jpeg')).toHaveLength(8)
+    expect(media.parts.at(-1)).toMatchObject({ mime: 'audio/ogg', data: expect.any(Buffer) })
+    const single = await renderWindow(source, planWindow('s', meta, {
+      start: 1, end: 1.1, modalities: ['frames'], resolution: { width: 48, height: 36 },
+    }), signal)
+    expect(single.parts.map(p => 'mime' in p ? p.mime : 'text')).toEqual(['text', 'image/jpeg'])
+    const frame = single.parts[1]!
+    if (!('mime' in frame)) throw new Error('No frame')
+    const dimensions = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', '-i', 'pipe:0'],
+      { input: frame.data })
+    expect(dimensions.stdout.toString().trim()).toBe('48,36')
+    const silent = await inspectMedia(clip(false), signal)
+    expect(silent.has_audio).toBe(false)
+    expect(() => planWindow('s', silent, { modalities: ['audio'] })).toThrow('No audio')
+    await expect(inspectMedia(source, AbortSignal.abort())).rejects.toThrow()
   })
 
 it('limits media tools to live capable Codex routes, including model and account changes', async () => {
@@ -85,8 +100,13 @@ it('limits media tools to live capable Codex routes, including model and account
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    let ready = true
-    const refresh = installMedia(ctx, () => ready)
+    let ready = false
+    let loads = 0
+    const refresh = installMedia(ctx, () => ready, undefined, async () => {
+      await Promise.resolve()
+      loads++
+      ready = true
+    })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>(crypto.randomUUID()) })
     const route = { provider: 'openai-codex', model: 'gpt-6.3-astra' }
     const subject = { id: session.id, session, status: 'idle', model: { current: () => route } }
@@ -94,15 +114,40 @@ it('limits media tools to live capable Codex routes, including model and account
     ctx.effect(() => ctx.agents.enter(agent))
     await ctx.agents.announce(agent, 'startup')
     const names = async () => (await ToolStep.capture(ctx.tools, agent)).declarations.map(tool => tool.name)
-    expect(await names()).toEqual(['audio_understanding', 'video_understanding'])
+    expect(loads).toBe(1)
+    expect(await names()).toEqual(['get_metadata', 'video_view', 'audio_understanding'])
     route.provider = 'other'
     session.append('model/selection', { ...route })
     expect(await names()).toEqual([])
     route.provider = 'openai-codex'
     session.append('model/selection', { ...route })
-    expect(await names()).toHaveLength(2)
+    expect(await names()).toHaveLength(3)
     ready = false
     refresh()
     expect(await names()).toEqual([])
   } finally { await ctx.fiber.dispose() }
+})
+
+it('handles different track durations and a late high-detail window in a long recording', async () => {
+  if (!ffmpeg.stdout?.includes('  fd') || spawnSync('ffprobe', ['-version']).status !== 0) return
+  const dir = mkdtempSync(join(tmpdir(), 'codex-timeline-'))
+  try {
+    const target = join(dir, 'timeline.mp4')
+    const encode = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=48x32:r=1:d=601',
+      '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono:d=603', '-c:v', 'mpeg4', '-c:a', 'aac', target])
+    expect(encode.status).toBe(0)
+    const bytes = readFileSync(target)
+    const signal = new AbortController().signal
+    const info = await inspectMedia(bytes, signal)
+    const first = planWindow('long', info, {})
+    expect(first.end).toBe(600)
+    const next = planWindow('long', info, { cursor: first.next_cursor! })
+    expect(next.start).toBe(600)
+    const page = await renderWindow(bytes, next, signal)
+    expect(page.parts[0]).toEqual({ text: 'Sample near 600.000 s' })
+    expect(page.parts.at(-1)).toMatchObject({ mime: 'audio/ogg' })
+    const tail = await renderWindow(bytes, planWindow('long', info, { start: 602 }), signal)
+    expect(tail.parts).toHaveLength(1)
+    expect(tail.parts[0]).toMatchObject({ mime: 'audio/ogg' })
+  } finally { rmSync(dir, { recursive: true }) }
 })

@@ -23,6 +23,7 @@ import {
   openAICodexModelCatalog,
 } from "./adapter.ts";
 import { registerOpenAICodexAuthRoutes } from "./auth-routes.ts";
+import { MediaLibrary } from "./media-library.ts";
 import { installMedia } from "./media.ts";
 import { installMediaSkills } from "./media-skills.ts";
 import { imagegenTool } from "./imagegen.ts";
@@ -351,6 +352,9 @@ export function apply(ctx: Context, config: Config): void {
     const model = modelProvider.getModels().find(entry => entry.id === name);
     return getOpenAICodexModelCapabilities(model).supportsReasoningEffortUpdates ? model : undefined;
   });
+  const media = new MediaLibrary(() => ctx.get("attachments"));
+  const mediaEnabled = () => modelProvider.getModels().some(model => model.id === ASTRA_MEDIA_MODEL
+    && model.input.includes("image") && getOpenAICodexModelCapabilities(model).supportsAudio);
   const adapter = createOpenAICodexAdapter(
     credentials,
     () => ctx.get("attachments"),
@@ -363,6 +367,7 @@ export function apply(ctx: Context, config: Config): void {
     modelProvider,
     {
       refreshCatalog,
+      expandMedia: (body, model, session, signal) => mediaEnabled() ? media.expand(body, model, session, signal) : Promise.resolve(body),
       modelContextWindows: () => imageTools.modelContextWindows(),
       readCompactionSelection: sessionId => ctx.get("agents")?.get(sessionId)?.model.current(),
       getTurnId: sessionId => turns.get(sessionId)?.turn,
@@ -443,9 +448,7 @@ export function apply(ctx: Context, config: Config): void {
   );
   ctx.inject(["skills"], installMediaSkills);
   ctx.inject(["tools", "fs", "attachments", "agents", "workingDirectory"], (mediaCtx) => {
-    refreshMedia = installMedia(mediaCtx, () =>
-      modelProvider.getModels().some(model => model.id === ASTRA_MEDIA_MODEL
-        && model.input.includes("image") && getOpenAICodexModelCapabilities(model).supportsAudio));
+    refreshMedia = installMedia(mediaCtx, mediaEnabled, media, refreshCatalog);
     mediaCtx.effect(() => () => { refreshMedia = undefined; }, "dsh-codex: media visibility");
   });
   ctx.inject(["tools", "fs", "attachments"], (toolCtx) => {

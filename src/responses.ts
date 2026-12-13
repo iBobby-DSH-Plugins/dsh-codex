@@ -5,7 +5,6 @@ import {
   getCurrentSystemPrompt,
   getCurrentTools,
 } from '@earendil-works/pi-ai'
-import { isMediaRequest, nativeMediaPayload } from './media.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   AssistantMessage,
@@ -44,6 +43,7 @@ const STARTUP_PREWARM_MS = 15_000
 type JsonRecord = Record<string, unknown>
 
 export interface OpenAICodexResponseRuntimeOptions {
+  expandMedia?: (body: JsonRecord, model: string, session?: string, signal?: AbortSignal) => Promise<JsonRecord>
   usesResponsesLite?: (modelId: string, model: Model<Api>) => boolean
   getTurnId?: (sessionId: string) => string | undefined
   getRetryScope?: (sessionId: string) => string | undefined
@@ -584,12 +584,12 @@ export class OpenAICodexResponseRuntime {
     options?: SimpleStreamOptions,
   ): AssistantMessageEventStream {
     const key = sessionKey(options?.sessionId)
-    const compaction = !isMediaRequest() && (this.compactionCalls.get(key) ?? 0) > 0
+    const compaction = (this.compactionCalls.get(key) ?? 0) > 0
     const preferences = this.preferences()
     if (compaction && preferences.useNativeCompaction) {
       return this.nativeCompactionStream(provider, model, context, preferences.reasoningSummary, options)
     }
-    return this.standardStream(provider, model, context, options, preferences.reasoningSummary, !compaction && !isMediaRequest())
+    return this.standardStream(provider, model, context, options, preferences.reasoningSummary, !compaction)
   }
 
   private standardStream(
@@ -632,7 +632,7 @@ export class OpenAICodexResponseRuntime {
             init: request,
             ...sessionId === undefined ? {} : { sessionId },
             ...retryScope === undefined ? {} : { retryScope },
-            reuseContext: !isMediaRequest() && options?.cacheRetention !== 'none',
+            reuseContext: options?.cacheRetention !== 'none',
             ...options?.signal === undefined ? {} : { signal: options.signal },
             ...options?.websocketConnectTimeoutMs === undefined ? {} : { connectionTimeout: options.websocketConnectTimeoutMs },
             ...options?.timeoutMs === undefined ? {} : { idleTimeout: options.timeoutMs },
@@ -677,7 +677,9 @@ export class OpenAICodexResponseRuntime {
         const input = Array.isArray(payload['input']) ? expandNativeCompactionMarkers(payload['input']) : payload['input']
         const expanded = { ...payload, input }
         const custom = this.runtimeOptions.transformPayload?.(expanded, model, false) ?? expanded
-        const transformed = firstParty ? responsesPayload(nativeMediaPayload(custom, model.id), lite, model, reasoningSummary) : custom
+        const withMedia = firstParty && this.runtimeOptions.expandMedia
+          ? await this.runtimeOptions.expandMedia(custom, model.id, sessionId, options?.signal) : custom
+        const transformed = firstParty ? responsesPayload(withMedia, lite, model, reasoningSummary) : custom
         const supplied = await options?.onPayload?.(transformed, payloadModel) ?? transformed
         if (!firstParty) return supplied
         if (!isRecord(supplied)) throw new Error('OpenAI Codex generated a non-object Responses payload')
@@ -831,7 +833,10 @@ export class OpenAICodexResponseRuntime {
     const leadingPrompt = isRecord(first) && first['role'] === 'developer' &&
       first['content'] === getCurrentSystemPrompt(messages)
     const retained = retainedCompactionInput(leadingPrompt ? items.slice(1) : items)
-    let supplied: unknown = responsesPayload(transformed, lite, model, reasoningSummary)
+    // Resolve only after retaining the checkpoint so it never stores expanded media.
+    const withMedia = this.runtimeOptions.expandMedia
+      ? await this.runtimeOptions.expandMedia(transformed, model.id, options?.sessionId, options?.signal) : transformed
+    let supplied: unknown = responsesPayload(withMedia, lite, model, reasoningSummary)
     if (options?.onPayload !== undefined) {
       supplied = await options.onPayload(supplied, model) ?? supplied
     }

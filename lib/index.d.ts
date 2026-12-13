@@ -1,8 +1,8 @@
 import { WebSearchProvider, WebSearchRequest, WebSearchResult } from "@deepseek-ai/dsh-web";
 import z from "@deepseek-ai/schemastery";
 import { AuthInteraction, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
-import { ToolExecution } from "@deepseek-ai/dsh-tools";
 import { Dispatcher } from "undici";
+import { ToolExecution } from "@deepseek-ai/dsh-tools";
 import { Context, Fiber } from "@deepseek-ai/cordis";
 declare const REASONING_SUMMARIES: readonly ["auto", "concise", "detailed", "none"];
 type ReasoningSummary = (typeof REASONING_SUMMARIES)[number];

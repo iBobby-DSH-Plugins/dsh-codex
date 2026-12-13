@@ -34,9 +34,11 @@ The ChatGPT Codex route does not apply the ordinary Responses output-token limit
 
 ## Media routing
 
-DSH projects general attachments to text handles before adapter dispatch. The two media tools read a selected session attachment by verified stream or a workspace file through the current working-directory and filesystem services. Account and model changes refresh an AgentToolRegistry. Execution rechecks the route after local decoding.
+DSH projects file attachments to text before dispatch. The media tools read a selected session file through verified attachment streams or a path through the current workspace filesystem. For a cold Astra session the authenticated catalog must be ready before DSH captures the first ToolStep. The registry follows the current model and account. The plugin registers three runtime skills.
 
-A separate `codex-media` LLM request carries a fresh marker in one user message. Only its asynchronous scope can replace that marker with native audio and timestamped images on the first-party Responses transport. The auxiliary call bypasses compaction and WebSocket continuation reuse. Only its textual answer and evidence summary are returned to the parent. Runtime skills use the host registry and follow its normal precedence and disposal.
+`get_metadata` snapshots the file in DSH's attachment store. `video_view` and `audio_understanding` store selected samples there. Session-specific indexes under `$DSH_HOME/plugin/data/dsh-codex/media` contain opaque references, metadata and call bindings. Retain them with the attachment store if a session must resume. Copying a handle into another session does not grant access. The index has no automatic expiry.
+
+Only matching root tool results can expand on the first-party Astra transport, including inspected PTC results. A 24 MiB memory cache holds verified samples. Replay prefers recent pages and admits up to three pages, 24 MiB of selected bytes, 20 images including existing images, and 20 minutes of audio per request. Missing or over-budget pages receive a text notice. Native compaction retains its ordinary checkpoint before expansion. Raw samples stay out of the checkpoint and the session log. A summary can lose detail, so keep the source reference for a fresh inspection.
 
 ## Images
 

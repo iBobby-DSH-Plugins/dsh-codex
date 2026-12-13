@@ -13,7 +13,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOpenAICodexAdapter } from '../src/adapter.ts'
 import { parseOpenAICodexModels, type OpenAICodexModel } from '../src/model-catalog.ts'
 import { installReasoningUpdates, OpenAICodexReasoningUpdates } from '../src/reasoning-updates.ts'
-import { analyzeMedia } from '../src/media.ts'
+import { MediaLibrary } from '../src/media-library.ts'
+import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
+import { ToolCallId, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { OPENAI_CODEX_PROVIDER, OpenAICodexCredentialStore } from '../src/store.ts'
 import { rejectWebSocketUpgrade } from './codex-websocket-fixture.ts'
 
@@ -108,6 +110,7 @@ async function adapterFixture(
   nativeCompaction = false,
   selectedModel = model,
   readCompactionSelection?: CompactionSelectionReader,
+  media?: MediaLibrary,
 ) {
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'dsh-codex-reasoning-'))
   directories.push(directory)
@@ -122,9 +125,9 @@ async function adapterFixture(
   const adapter = createOpenAICodexAdapter(credentials, () => undefined, () => ({
     reasoningSummary: 'auto', useNativeCompaction: nativeCompaction,
   }), undefined, undefined, undefined, fetch, undefined, { ...provider, getModels: () => [selectedModel] },
-  { connectWebSocket: rejectWebSocketUpgrade(426), ...readCompactionSelection === undefined ? {} : { readCompactionSelection } })
+  { connectWebSocket: rejectWebSocketUpgrade(426), ...media ? { expandMedia: media.expand.bind(media) } : {}, ...readCompactionSelection === undefined ? {} : { readCompactionSelection } })
   const prepared = await adapter.prepareCall(OPENAI_CODEX_PROVIDER, selectedModel.id)
-  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction' | 'codex-media', sessionId?: GenerateOptions['sessionId'], observe?: (chunk: StreamChunk) => void) => {
+  return async (config: ModelSelection, messages: RequestMessage[], purpose?: 'compaction', sessionId?: GenerateOptions['sessionId'], observe?: (chunk: StreamChunk) => void) => {
     const assembler = new BlockAssembler()
     for await (const chunk of prepared.stream({
       ...config, messages, ...purpose === undefined ? {} : { purpose }, ...sessionId === undefined ? {} : { sessionId },
@@ -201,29 +204,45 @@ it('forwards all five verified Astra levels including max through DSH and isolat
   }] })
   if (!astra) throw new Error('Missing Astra fixture')
   const bodies: Record<string, unknown>[] = []
+  const ctx = new Context()
+  contexts.push(ctx)
+  const home = await mkdtemp(join(tmpdir(), 'media-history-'))
+  directories.push(home)
+  await ctx.plugin(LocalAttachmentStore, { dshHome: home })
+  const library = new MediaLibrary(() => ctx.attachments, home)
+  const callId = ToolCallId('call_123|fc_123')
+  const session = 'media-session' as NonNullable<GenerateOptions['sessionId']>
+  const ref = await library.savePage(session, callId, {
+    summary: 'recording', parts: [{ mime: 'audio/ogg', data: Buffer.from('abc') }],
+  }, new AbortController().signal)
+  const resumed = new MediaLibrary(() => ctx.attachments, home)
   const stream = await adapterFixture(async (_url, init) => {
     bodies.push(requestBody(init))
     return response()
-  }, false, astra)
+  }, false, astra, undefined, resumed)
   const levels = ['low', 'medium', 'high', 'xhigh', 'max']
   for (const effort of levels) await stream(selection(effort, astra.id), [user('ok')])
   expect(bodies.map(body => (body.reasoning as { effort: string }).effort)).toEqual(levels)
-  const ctx = { llm: { async *stream(options: GenerateOptions) {
-    const captured: StreamChunk[] = []
-    await stream(selection('max', astra.id), options.messages, 'codex-media', options.sessionId, chunk => captured.push(chunk))
-    yield* captured
-  } } } as unknown as Context
   const route = selection('max', astra.id)
-  const run = (label: string) => analyzeMedia(ctx, { session: { id: label } } as unknown as Agent, route, {
-    summary: label, parts: [{ type: 'input_audio', audio_url: 'data:audio/wav;base64,' + label }],
-  }, 'listen', new AbortController().signal)
-  expect(await Promise.all([run('aaaa'), run('bbbb')])).toEqual(['aaaa\nok', 'bbbb\nok'])
-  const requests = bodies.slice(5).map(body => JSON.stringify(body.input))
-  expect(requests.filter(body => body.includes('aaaa'))).toHaveLength(1)
-  expect(requests.filter(body => body.includes('bbbb'))).toHaveLength(1)
-  expect(requests.every(body => body.includes('input_audio') && !body.includes('[codex-media:'))).toBe(true)
-  await stream(route, [user('ordinary request')])
-  expect(JSON.stringify(bodies.at(-1))).not.toContain('input_audio')
+  const messages = [
+    user('listen'),
+    createAssistantMessage({ content: [{ type: 'tool-call', id: callId, name: 'run_code', arguments: '{}' }],
+      source: { provider: OPENAI_CODEX_PROVIDER, model: astra.id } }),
+    createToolResultMessage({ callId, content: [{ type: 'text', text: ref }], isError: false }),
+  ]
+  await stream(route, messages, undefined, session)
+  expect(JSON.stringify(bodies.at(-1)?.input)).toContain('data:audio/ogg;base64,YWJj')
+  await stream(route, [user(ref)], undefined, session)
+  expect(JSON.stringify(bodies.at(-1)?.input)).not.toContain('input_audio')
+  await stream(route, messages, undefined, 'other' as typeof session)
+  expect(JSON.stringify(bodies.at(-1)?.input)).not.toContain('input_audio')
+  const compact = await adapterFixture(async (_url, init) => {
+    bodies.push(requestBody(init))
+    return response(true)
+  }, true, astra, undefined, resumed)
+  const checkpoint = await compact(route, [...messages, user('summarize')], 'compaction', session)
+  expect(JSON.stringify(bodies.at(-1)?.input)).toContain('input_audio')
+  expect(JSON.stringify(checkpoint)).not.toContain('YWJj')
 })
 
 describe('Codex reasoning effort changes', () => {

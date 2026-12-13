@@ -108,9 +108,11 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 选择 `openai-codex` 下的 GPT-6.3 Astra，上传文件或提供可读路径，然后要求转写、梳理时间线或分析指定片段。插件注册 `audio-understanding`、`video-understanding` 和 `imagegen` 三项运行时技能。前两项对应的工具要求当前账号目录为该型号同时声明音频和图片输入。
 
-每次 `audio_understanding` 或 `video_understanding` 调用都会将选中的媒体和问题单独发给当前 Codex 模型，消耗订阅额度。源文件上限为 128 MiB。音频走原生 `input_audio`，可直传不超过 50 MiB、20 分钟的 WAV、MP3、M4A、Ogg 或音频 WebM。长录音可用 `start_seconds` 和 `duration_seconds` 指定片段。来源二选一，`path` 指向可读文件，`recent_file` 为 1 时选最近一次用户文件附件。
+用 `get_metadata` 指定工作区文件 `path` 或会话附件 `recent_file`（1 为最新的用户文件），获得本会话可复用的 `source_ref`。元数据在本机读取。`video_view` 可以指定时间范围、帧率、短边像素上限或精确宽高。比如要看录屏第 42 秒的细节，可以指定 `start: 42, end: 42.2, fps: 1, resolution: 1080`。用 `modalities` 选择画面 `["frames"]`、音轨 `["audio"]`、两者或只查元数据 `[]`。语音识别也可以直接用 `audio_understanding`，支持文件、附件、来源引用和时间范围。
 
-Responses 接口拒绝直接传入 MP4。插件在本地为每个时间段抽取最多 12 帧，有音轨时一并发送。仅分析画面时可设 `include_audio` 为 false。抽帧可能遗漏短暂事件。视频、音频转换及分段提取需要 DSH 宿主安装支持 fd 协议和 Opus 编码的 FFmpeg 与 ffprobe。
+每页最多覆盖 10 分钟、12 帧，短暂事件可能落在采样点之间。续页时把 `next_cursor` 传给 `cursor`，保持来源引用和其他参数不变。PTC 下用 `inspect(result)` 展示所选页面。主模型在工具结果中直接接收原生音频和图片，省去独立分析请求。媒体内容和追问仍消耗模型额度。要求纯离线处理时请勿调用这些工具。
+
+源文件快照和采样结果保存在 DSH 本地附件库，不使用云端文件存储。推理时所选内容会发送给 Codex，后续请求和压缩可能再次携带这些内容。宿主需要支持 fd 的 FFprobe 和 FFmpeg，并支持 Opus 编码。源文件上限为 128 MiB。详见[媒体路由](docs/design.zh.md#媒体路由)。
 
 实测支持 `low`、`medium`、`high`、`xhigh` 和 `max` 五档思考深度。订阅接口拒绝 `off`、`none`、`minimal`、`ultra` 和 `persistent`，其中后两项虽在目录中列出，无法直接作为深度参数发送。
 
