@@ -8,9 +8,9 @@ import {
 } from '../src/compatibility.ts'
 
 const compatiblePackages = {
-  '@deepseek-ai/dsh-llm': SUPPORTED_DSH_PLUGIN_API_VERSION,
-  '@deepseek-ai/dsh-llm-pi-ai': SUPPORTED_DSH_PLUGIN_API_VERSION,
-  '@earendil-works/pi-ai': SUPPORTED_PI_AI_VERSION,
+  '@deepseek-ai/dsh-llm': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-llm-pi-ai': '0.3.0-rc.2',
+  '@earendil-works/pi-ai': '1.9.0',
 } as const
 
 describe('compatibility contract', () => {
@@ -21,11 +21,34 @@ describe('compatibility contract', () => {
       status: 'compatible',
       node: { supported: SUPPORTED_NODE_RANGE, installed: 'v24.22.3', status: 'compatible' },
       packages: {
-        '@deepseek-ai/dsh-llm': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
-        '@deepseek-ai/dsh-llm-pi-ai': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
-        '@earendil-works/pi-ai': { supported: SUPPORTED_PI_AI_VERSION, installed: SUPPORTED_PI_AI_VERSION, status: 'compatible' },
+        '@deepseek-ai/dsh-llm': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: '0.3.0-rc.2', status: 'compatible' },
+        '@deepseek-ai/dsh-llm-pi-ai': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: '0.3.0-rc.2', status: 'compatible' },
+        '@earendil-works/pi-ai': { supported: SUPPORTED_PI_AI_VERSION, installed: '1.9.0', status: 'compatible' },
       },
     })
+  })
+
+  it('matches the published peer requirements and accepts both verified runtimes', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+      for (const pi of ['1.9.0', '1.10.0']) {
+        const report = evaluateCompatibility({ node: '24.22.3', packages: {
+          '@deepseek-ai/dsh-llm': dsh,
+          '@deepseek-ai/dsh-llm-pi-ai': dsh,
+          '@earendil-works/pi-ai': pi,
+        } })
+        expect(report.status).toBe('compatible')
+        for (const [name, entry] of Object.entries(report.packages)) {
+          expect(entry.supported).toBe(manifest.peerDependencies[name])
+        }
+      }
+    }
+  })
+
+  it.each(['1.8.9', '1.9.0-beta.1', '1.11.0', '1.9.0 || 1.10.0'])('rejects unsupported pi-ai %s', version => {
+    const packages = { ...compatiblePackages, '@earendil-works/pi-ai': version }
+    expect(evaluateCompatibility({ node: '24.22.3', packages }).status).toBe('incompatible')
   })
 
   it('marks a known version mismatch incompatible', () => {

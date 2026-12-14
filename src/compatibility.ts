@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 export const COMPATIBILITY_SCHEMA_VERSION = 1 as const
 export const SUPPORTED_NODE_RANGE = '^24.22.3 || >=26.13.1'
-export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1'
-export const SUPPORTED_PI_AI_VERSION = '1.10.0'
+export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1 || 0.3.0-rc.2'
+export const SUPPORTED_PI_AI_VERSION = '1.9.0 || 1.10.0'
 export const PI_AI_PACKAGE = '@earendil-works/pi-ai'
 
 export const DSH_PLUGIN_API_PACKAGES = [
@@ -72,7 +72,7 @@ export interface CompatibilityDetectionOptions extends CompatibilityEvaluationIn
   readPackageVersion?: (name: CompatibilityPackageName) => string | null | undefined | Promise<string | null | undefined>
 }
 
-/** Public contract data mirrored by compatibility.json without importing JSON at runtime. */
+/** Exact version alternatives mirror the package peer requirements. */
 export const COMPATIBILITY_CONTRACT = {
   schemaVersion: COMPATIBILITY_SCHEMA_VERSION,
   engines: { node: SUPPORTED_NODE_RANGE },
@@ -91,7 +91,7 @@ interface PackageJson {
 const PACKAGE_JSON_SEARCH_DEPTH = 8
 
 function compareVersion(left: string, right: string): CompatibilityStatus {
-  return left === right ? 'compatible' : 'incompatible'
+  return right.split(' || ').includes(left) ? 'compatible' : 'incompatible'
 }
 
 function parseNodeVersion(value: string): [number, number, number] | undefined {

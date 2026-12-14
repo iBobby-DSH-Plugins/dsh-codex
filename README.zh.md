@@ -23,7 +23,9 @@ ChatGPT 订阅认证与按量计费的 OpenAI API 是不同产品。本插件只
 
 ## 兼容性
 
-已验证 DSH 0.3.0-rc.1 的源码、自动化检查及隔离 Web 会话。Desktop 已确认插件启用。媒体工具已通过 DSH 运行时、合成片段及已登录的 Codex 订阅实测，新增功能尚未在 Desktop 界面操作。
+已在 DSH 0.3.0-rc.2 完成源码核对、自动化测试和隔离 Web 加载验证。
+
+DSH 0.3.0-rc.1 的 Desktop 已确认插件启用。媒体工具已通过 DSH 运行时、合成片段及已登录的 Codex 订阅实测，新增功能尚未在 Desktop 界面操作。
 
 ## 安装
 
@@ -191,7 +193,7 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 
 ## 兼容性说明
 
-- 当前源码面向 DSH `0.3.0-rc.1` 和 `@earendil-works/pi-ai` `1.10.0`。目标 DSH CLI 需要 Node.js `^24.22.3 || >=26.13.1`。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
+- 当前源码面向 DSH `0.3.0-rc.2` 和 `@earendil-works/pi-ai` `1.9.0` 或 `1.10.0`。目标 DSH CLI 需要 Node.js `^24.22.3 || >=26.13.1`。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
 - 插件只使用已发布的 dsh 插件表层，不要求修改版 Harness checkout。单独安装时即可生成附件并保存本地输出。
 - ChatGPT 套餐资格、模型权限、配额及后端行为由 OpenAI 控制，可能发生变化。
 - Codex 端点不执行普通 Responses 的 `max_output_tokens` 字段。压缩可以工作，但该路由无法在服务端落实配置的摘要上限。

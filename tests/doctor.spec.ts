@@ -59,7 +59,7 @@ describe('dsh-codex doctor', () => {
       },
     })
     expect(report.compatibility.status).toBe('incompatible')
-    expect(report.hints.join('\n')).toMatch(/pin @earendil-works\/pi-ai to 1\.10\.0/)
+    expect(report.hints.join('\n')).toMatch(/@earendil-works\/pi-ai 1\.9\.0 or 1\.10\.0/)
   })
 
   it('reports unknown compatibility without pretending it is supported', async () => {

@@ -23,6 +23,8 @@ ChatGPT subscription authentication and usage-based OpenAI API access are differ
 
 ## Compatibility
 
+Verified with DSH 0.3.0-rc.2 through source review, automated tests and isolated Web loading.
+
 Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. Desktop startup confirmed activation. The media tools were verified with synthetic clips and a signed-in Codex subscription through the DSH runtime. The new features have not been exercised in Desktop.
 
 ## Install
@@ -191,7 +193,7 @@ Explicit shared files use in-process serialization, with no `.lock` or refresh-i
 
 ## Compatibility notes
 
-- Current source targets DSH `0.3.0-rc.1` with `@earendil-works/pi-ai` `1.10.0`. The target DSH CLI requires Node.js `^24.22.3 || >=26.13.1`. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
+- Current source targets DSH `0.3.0-rc.2` with `@earendil-works/pi-ai` `1.9.0` or `1.10.0`. The target DSH CLI requires Node.js `^24.22.3 || >=26.13.1`. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
 - The plugin runs on released dsh plugin surfaces and does not require a modified Harness checkout. It can generate attachments and save local output when installed alone.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.
 - The Codex endpoint does not enforce the ordinary Responses `max_output_tokens` field. Compaction works, but its configured summary cap cannot be imposed server-side on this route.
