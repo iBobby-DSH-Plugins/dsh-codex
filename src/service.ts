@@ -9,6 +9,8 @@ import {
 } from "./auth.ts";
 import type { OpenAICodexAuthStatus } from "./auth.ts";
 import { OPENAI_CODEX_PROVIDER, OpenAICodexCredentialStore } from "./store.ts";
+import type { OpenAICodexCredentialRefresh } from "./store.ts";
+import { WebRunReadiness } from "./web-run-readiness.ts";
 import { OpenAICodexProxyTransport } from "./proxy.ts";
 import type { ProxyPreferences } from "./proxy.ts";
 import { ImageToolPolicy } from "./tool-policy.ts";
@@ -57,7 +59,10 @@ export interface OpenAICodexServiceOptions
     FastModePreferences,
     ProxyPreferences {
   credentialFile?: string;
+  credentialRefresh?: OpenAICodexCredentialRefresh;
   credentials?: OpenAICodexCredentialStore;
+  /** Shared account verification used by Codex search admission. */
+  searchReadiness?: WebRunReadiness;
   onAccountChanged?: () => void;
   settingsNamespace?: string;
   models?: string[] | undefined;
@@ -77,6 +82,7 @@ export class OpenAICodexService {
   readonly policy: ImageToolPolicy;
   readonly proxy: OpenAICodexProxyTransport;
   private readonly stopProxyWatch: () => void;
+  private readonly searchReadiness: WebRunReadiness;
   private readonly onAccountChanged: (() => void) | undefined;
   private readonly usageWatchers = new Set<() => void>();
   private readonly observedWindows = new Map<string, ObservedWindow>();
@@ -93,7 +99,10 @@ export class OpenAICodexService {
 
   constructor(options: OpenAICodexServiceOptions) {
     this.settingsNamespace = options.settingsNamespace ?? "llm-openai-codex";
-    this.credentials = options.credentials ?? new OpenAICodexCredentialStore(options.credentialFile);
+    this.credentials = options.credentials ?? new OpenAICodexCredentialStore(
+      options.credentialFile,
+      options.credentialRefresh === "external" ? { credentialRefresh: "external" } : {},
+    );
     this.onAccountChanged = options.onAccountChanged;
     // Only preferences belong in the settings composition base: `modelCatalog`
     // is a live thunk and `credentialFile` is not a preference, and either one
@@ -104,6 +113,8 @@ export class OpenAICodexService {
       credentials: _credentials,
       onAccountChanged: _onAccountChanged,
       credentialFile: _credentialFile,
+      credentialRefresh: _credentialRefresh,
+      searchReadiness: searchReadinessOption,
       settingsNamespace: _settingsNamespace,
       ...preferences
     } = options;
@@ -111,6 +122,8 @@ export class OpenAICodexService {
     this.proxy = new OpenAICodexProxyTransport(() =>
       this.policy.proxySnapshot()
     );
+    this.searchReadiness = searchReadinessOption
+      ?? new WebRunReadiness(this.credentials, (input, init) => this.proxy.fetch(input, init));
     void this.proxy.apply().catch((error: unknown) => {
       process.stderr.write(
         `[dsh-codex] failed to apply proxy settings: ${error instanceof Error ? error.message : String(error)}\n`
@@ -133,8 +146,19 @@ export class OpenAICodexService {
   /** Accept values committed in place by Harness's volatile configuration path. */
   refreshSettings(options: Partial<OpenAICodexServiceOptions>): void {
     const { modelCatalog: _catalog, credentials: _credentials, credentialFile: _file,
+      credentialRefresh: _refresh, searchReadiness: _readiness,
       onAccountChanged: _onAccountChanged, settingsNamespace: _namespace, ...preferences } = options;
     this.policy.refresh(preferences);
+  }
+
+  /** Report the current Codex search preference for host-side tool selection. */
+  searchEnabled(): boolean {
+    return this.policy.searchSnapshot().useCodexSearch;
+  }
+
+  /** Verify readiness through the shared Codex search readiness cache. */
+  searchReady(signal?: AbortSignal): Promise<boolean> {
+    return this.searchReadiness.check(signal ?? new AbortController().signal);
   }
 
   /** Start the provider-native OAuth lifecycle. */

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createModels } from '@earendil-works/pi-ai'
 import type { Credential } from '@earendil-works/pi-ai'
 import { openaiCodexProvider } from './oauth-provider.ts'
-import { OPENAI_CODEX_PROVIDER } from './store.ts'
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from './store.ts'
 import type { OpenAICodexCredentialStore } from './store.ts'
 import { OPENAI_CODEX_USAGE_URL } from './usage.ts'
 
@@ -42,7 +42,7 @@ export class WebRunReadiness {
     private readonly credentials: OpenAICodexCredentialStore,
     private readonly fetch: typeof globalThis.fetch,
   ) {
-    this.models = createModels({ credentials })
+    this.models = createModels({ credentials: openAICodexProviderCredentialStore(credentials) })
     this.models.setProvider(openaiCodexProvider(fetch))
   }
 

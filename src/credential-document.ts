@@ -7,6 +7,11 @@ export interface CredentialDocument {
   update(value: OAuthCredential | undefined): JsonObject
 }
 
+export interface DecodeCredentialDocumentOptions {
+  /** Permit a missing or empty refresh token for read-only external-refresh documents. */
+  allowMissingRefresh?: boolean
+}
+
 export function isImageApiKey(value: unknown): value is string {
   return typeof value === 'string' && /^[\x21-\x7e]{10,512}$/u.test(value)
 }
@@ -24,7 +29,10 @@ function claims(token: unknown): JsonObject {
 }
 
 /** Recognize supported schemas, never arbitrary token-looking fields. */
-export function decodeCredentialDocument(text: string): CredentialDocument {
+export function decodeCredentialDocument(
+  text: string,
+  options: DecodeCredentialDocumentOptions = {},
+): CredentialDocument {
   let parsed: unknown
   try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')) }
   catch { throw new Error('openai-codex: credential file is not valid JSON') }
@@ -82,11 +90,15 @@ export function decodeCredentialDocument(text: string): CredentialDocument {
   let credential: OAuthCredential | undefined
   if (!(access === '' && refresh === '')) {
     if (typeof access !== 'string' || !access) throw new Error('openai-codex: invalid credential access token')
-    if (typeof refresh !== 'string' || !refresh) throw new Error('openai-codex: invalid credential refresh token')
+    if (
+      !(typeof refresh === 'string' || (refresh === undefined && options.allowMissingRefresh === true))
+      || (refresh === '' && options.allowMissingRefresh !== true)
+    )
+      throw new Error('openai-codex: invalid credential refresh token')
     if (typeof accountId !== 'string' || !accountId) throw new Error('openai-codex: missing credential accountId')
     if (typeof expires !== 'number' || !Number.isFinite(expires) || expires < 0)
       throw new Error('openai-codex: invalid credential expiry')
-    credential = { type: 'oauth', access, refresh, expires, accountId }
+    credential = { type: 'oauth', access, refresh: typeof refresh === 'string' ? refresh : '', expires, accountId }
     const idToken = value[snake ? 'id_token' : 'idToken']
     if (typeof idToken === 'string' && idToken) credential.idToken = idToken
     if (typeof value.email === 'string' && value.email) credential.email = value.email

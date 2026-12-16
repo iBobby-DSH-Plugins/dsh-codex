@@ -11,6 +11,7 @@ import {
   openAICodexAuthStatus,
 } from "./auth.ts";
 import type { OpenAICodexCredentialStore } from "./store.ts";
+import { OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE } from "./store.ts";
 import {
   isOpenAICodexReauthRequiredError,
   OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE,
@@ -208,6 +209,9 @@ export class OpenAICodexWebAuth {
 
   /** Start or join the current browser-login operation. */
   async signIn(method: OpenAICodexLoginMethod = "browser"): Promise<LoginChallenge> {
+    if (this.store.credentialRefresh === "external") {
+      throw new Error(OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE);
+    }
     if (this.operation === undefined) this.start(method);
     else if (this.method !== method)
       throw new Error("Another OpenAI Codex login method is already in progress");
@@ -219,6 +223,9 @@ export class OpenAICodexWebAuth {
 
   /** Cancel any callback listener, wait for quiescence, then delete the credential. */
   async signOut(): Promise<void> {
+    if (this.store.credentialRefresh === "external") {
+      throw new Error(OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE);
+    }
     this.cancelSignIn(new Error("OpenAI Codex sign-in cancelled"));
     await this.operation?.catch(() => undefined);
     await logoutOpenAICodex(this.store);
@@ -871,6 +878,7 @@ export function registerOpenAICodexAuthRoutes(
   beforeNetworkRequest?: () => Promise<void>,
   refreshCatalog?: () => Promise<void>,
 ): void {
+  const externalRefresh = store.credentialRefresh === "external";
   const auth = new OpenAICodexWebAuth(store, {
     ...(requestFetch === undefined ? {} : { requestFetch }),
     ...(beforeNetworkRequest === undefined ? {} : { beforeNetworkRequest }),
@@ -973,6 +981,9 @@ export function registerOpenAICodexAuthRoutes(
           if (req.method !== "POST")
             return json(res, 405, { error: "method not allowed" });
           if (!(await authorize(req, res))) return;
+          if (externalRefresh) {
+            return json(res, 403, { error: OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE });
+          }
           try {
             let method: OpenAICodexLoginMethod = "browser";
             if (header(req, "content-type")?.startsWith("application/json")) {
@@ -1016,6 +1027,9 @@ export function registerOpenAICodexAuthRoutes(
           if (req.method !== "POST")
             return json(res, 405, { error: "method not allowed" });
           if (!(await authorize(req, res))) return;
+          if (externalRefresh) {
+            return json(res, 403, { error: OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE });
+          }
           try {
             await auth.signOut();
             json(res, 200, { ok: true });

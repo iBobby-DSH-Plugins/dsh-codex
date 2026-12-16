@@ -21,7 +21,7 @@ import {
   registerOpenAICodexAuthRoutes,
   trustedRequestDecision,
 } from '../src/auth-routes.ts'
-import { OpenAICodexCredentialStore } from '../src/store.ts'
+import { OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE, OpenAICodexCredentialStore } from '../src/store.ts'
 import { DEFAULT_RESPONSE_API_PREFERENCES } from '../src/tool-policy.ts'
 import type { ImageToolPolicy, ImageToolPreferences, ResponseApiPreferences } from '../src/tool-policy.ts'
 import { OpenAICodexTrustedOriginsStore } from '../src/trusted-origins.ts'
@@ -741,6 +741,29 @@ describe('OpenAI Codex Web OAuth boundary', () => {
       usage: { rateLimits: [] },
       quotaError: 'OpenAI Codex usage request failed with HTTP 503',
     })
+    expect(mocked.logout).not.toHaveBeenCalled()
+  })
+
+  it('rejects sign-in, sign-out, and their Web routes in external refresh mode', async () => {
+    const externalStore = { credentialRefresh: 'external' } as unknown as OpenAICodexCredentialStore
+    const auth = new OpenAICodexWebAuth(externalStore)
+    await expect(auth.signIn()).rejects.toThrow(OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE)
+    await expect(auth.signOut()).rejects.toThrow(OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE)
+    expect(mocked.login).not.toHaveBeenCalled()
+    expect(mocked.logout).not.toHaveBeenCalled()
+
+    const routes = captureRoutes(undefined, undefined, undefined, externalStore)
+    for (const path of [OPENAI_CODEX_AUTH_LOGIN_PATH, OPENAI_CODEX_AUTH_LOGOUT_PATH]) {
+      const route = routes.find(candidate => candidate.path === path)
+      if (route === undefined) throw new Error(`route ${path} was not registered`)
+      const res = response()
+      await route.handler(request({ method: 'POST' }), res)
+      expect(res.observed.status).toBe(403)
+      expect(JSON.parse(res.observed.body ?? 'null')).toEqual({
+        error: OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE,
+      })
+    }
+    expect(mocked.login).not.toHaveBeenCalled()
     expect(mocked.logout).not.toHaveBeenCalled()
   })
 })

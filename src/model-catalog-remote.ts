@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { createModels } from "@earendil-works/pi-ai";
 import { openaiCodexProvider } from "./oauth-provider.ts";
-import { OPENAI_CODEX_PROVIDER } from "./store.ts";
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from "./store.ts";
 import type { OpenAICodexCredentialStore } from "./store.ts";
 
 const CATALOG_URL = "https://chatgpt.com/backend-api/codex/models";
@@ -77,7 +77,7 @@ export class OpenAICodexRemoteCatalog {
   private release: { version: string; expiresAt: number } | undefined;
 
   constructor(private readonly options: OpenAICodexRemoteCatalogOptions) {
-    this.models = createModels({ credentials: options.credentials });
+    this.models = createModels({ credentials: openAICodexProviderCredentialStore(options.credentials) });
     this.models.setProvider(openaiCodexProvider(options.fetch));
   }
 

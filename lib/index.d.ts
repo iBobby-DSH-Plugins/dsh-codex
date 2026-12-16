@@ -1,15 +1,39 @@
 import { WebSearchProvider, WebSearchRequest, WebSearchResult } from "@deepseek-ai/dsh-web";
 import z from "@deepseek-ai/schemastery";
-import { AuthInteraction, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { AuthInteraction, Credential, CredentialInfo, CredentialStore, ModelsError } from "@earendil-works/pi-ai";
 import { Dispatcher } from "undici";
 import { ToolExecution } from "@deepseek-ai/dsh-tools";
 import { Context, Fiber } from "@deepseek-ai/cordis";
+/** Plugin config for Codex search admission ownership. */
+type OpenAICodexSearchPolicy = 'external';
 declare const REASONING_SUMMARIES: readonly ["auto", "concise", "detailed", "none"];
 type ReasoningSummary = (typeof REASONING_SUMMARIES)[number];
 /** Provider route and pi-ai provider id owned by this bundle. */
 declare const OPENAI_CODEX_PROVIDER = "openai-codex";
 /** Basename of the OAuth document inside the Harness home. */
 declare const OPENAI_CODEX_AUTH_FILENAME = ".openai-codex-auth.json";
+/** Plugin config value that makes credential storage read-only for an external refresher. */
+type OpenAICodexCredentialRefresh = 'external';
+/** Options for {@link OpenAICodexCredentialStore}. */
+interface OpenAICodexCredentialStoreOptions {
+  /** Set to `external` when another process owns OAuth refresh and credential writes. */
+  credentialRefresh?: OpenAICodexCredentialRefresh;
+}
+/** Stable reason code for provider auth that requires the external refresher. */
+declare const OPENAI_CODEX_EXTERNAL_REFRESH_CODE: "OPENAI_CODEX_EXTERNAL_REFRESH_REQUIRED";
+/** Fixed, secret-free provider-auth failure in external refresh mode. */
+declare const OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE = "OpenAI Codex access token expired; waiting for the external refresher";
+/** Fixed error for a write attempted on an external-mode credential store. */
+declare const OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE = "OpenAI Codex credential store is read-only while credentialRefresh is external";
+/** Fixed error for OAuth sign-in or sign-out while another process owns refresh. */
+declare const OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE = "OpenAI Codex sign-in and sign-out are unavailable while credentialRefresh is external";
+/** Raised when provider auth needs an unexpired access token after one external re-read. */
+declare class OpenAICodexExternalRefreshError extends ModelsError {
+  readonly reason: "OPENAI_CODEX_EXTERNAL_REFRESH_REQUIRED";
+  constructor();
+}
+/** Identify an external-refresh provider-auth failure, including pi-ai's wrapped read error. */
+declare function isOpenAICodexExternalRefreshError(error: unknown): boolean;
 /**
  * Resolve the default OAuth document path.
  * @param dshHome - optional Harness-home override.
@@ -20,11 +44,14 @@ declare function openAICodexAuthPath(dshHome?: string): string;
 declare class OpenAICodexCredentialStore implements CredentialStore {
   /** Absolute credential document path. */
   readonly filename: string;
+  /** Configured credential refresh mode. */
+  readonly credentialRefresh: OpenAICodexCredentialRefresh | undefined;
   /**
    * @param filename - explicit document path, defaulting under `$DSH_HOME`.
    */
   private readonly shared;
-  constructor(filename?: string);
+  constructor(filename?: string, options?: OpenAICodexCredentialStoreOptions);
+  private get externalRefresh();
   private readDocumentText;
   private readCurrent;
   readImageApiKey(): Promise<string | undefined>;
@@ -447,6 +474,34 @@ declare function logoutOpenAICodex(store?: OpenAICodexCredentialStore): Promise<
  * @returns stored login state and expiry.
  */
 declare function openAICodexAuthStatus(store?: OpenAICodexCredentialStore): Promise<OpenAICodexAuthStatus>;
+/** Token-free result of one explicit OpenAI Codex credential refresh. */
+interface OpenAICodexCredentialRefreshResult {
+  /** Milliseconds since the Unix epoch when the new access token expires. */
+  expiresAt: number;
+  /** ChatGPT account id bound to the refreshed credential. */
+  accountId: string;
+}
+/**
+ * Refresh the stored credential once, persist it through the existing store
+ * lock, and report only non-secret expiry and account metadata.
+ * @param store - writable credential store owning the refresh token.
+ * @param requestFetch - optional token endpoint transport.
+ */
+declare function refreshOpenAICodexCredential(store: OpenAICodexCredentialStore, requestFetch?: typeof globalThis.fetch): Promise<OpenAICodexCredentialRefreshResult>;
+/** Admit search only after this OAuth credential has authenticated with ChatGPT. */
+declare class WebRunReadiness {
+  private readonly credentials;
+  private readonly fetch;
+  private readonly models;
+  private cached;
+  private pending;
+  constructor(credentials: OpenAICodexCredentialStore, fetch: typeof globalThis.fetch);
+  readonly check: (signal: AbortSignal) => Promise<boolean>;
+  /** Expire the current verification when the account changes or search rejects its credential. */
+  reset(): void;
+  private readAccount;
+  private probe;
+}
 declare module "@deepseek-ai/cordis" {
   interface Context {
     /** Provider-owned account and preference service for optional front doors. */
@@ -456,7 +511,10 @@ declare module "@deepseek-ai/cordis" {
 /** Initial settings contributed by the bundle configuration. */
 interface OpenAICodexServiceOptions extends ImageToolPreferences, ResponseApiPreferences, ContextWindowPreferences, FastModePreferences, ProxyPreferences {
   credentialFile?: string;
+  credentialRefresh?: OpenAICodexCredentialRefresh;
   credentials?: OpenAICodexCredentialStore;
+  /** Shared account verification used by Codex search admission. */
+  searchReadiness?: WebRunReadiness;
   onAccountChanged?: () => void;
   settingsNamespace?: string;
   models?: string[] | undefined;
@@ -475,6 +533,7 @@ declare class OpenAICodexService {
   readonly policy: ImageToolPolicy;
   readonly proxy: OpenAICodexProxyTransport;
   private readonly stopProxyWatch;
+  private readonly searchReadiness;
   private readonly onAccountChanged;
   private readonly usageWatchers;
   private readonly observedWindows;
@@ -491,6 +550,10 @@ declare class OpenAICodexService {
   attachSettings(ctx: Context, namespace: string, owner: Context["fiber"]): void;
   /** Accept values committed in place by Harness's volatile configuration path. */
   refreshSettings(options: Partial<OpenAICodexServiceOptions>): void;
+  /** Report the current Codex search preference for host-side tool selection. */
+  searchEnabled(): boolean;
+  /** Verify readiness through the shared Codex search readiness cache. */
+  searchReady(signal?: AbortSignal): Promise<boolean>;
   /** Start the provider-native OAuth lifecycle. */
   login(interaction: AuthInteraction): Promise<void>;
   /** Clear the selected credential; explicit shared files affect their other consumers too. */
@@ -651,6 +714,10 @@ declare const inject: string[];
 interface Config {
   /** Absolute shared OAuth JSON path; omitted to retain independent dsh storage. */
   credentialFile?: string;
+  /** Set to `external` when another process owns refresh-token writes. */
+  credentialRefresh?: "external";
+  /** Set to `external` when the host owns search tool admission and failure recovery. */
+  searchPolicy?: OpenAICodexSearchPolicy;
   /** Model ids advertised by the provider; omitted to advertise the full catalog. */
   models?: string[];
   /** Automatically show the newest model in each managed GPT family. */
@@ -688,6 +755,8 @@ interface Config {
 type ModelContextWindows = Record<string, number | null>;
 declare const Config: z<Schemastery.ObjectS<NoInfer<{
   credentialFile: z<string | undefined, string | undefined, "plain">;
+  credentialRefresh: z<"external" | undefined, "external" | undefined, "plain">;
+  searchPolicy: z<"external" | undefined, "external" | undefined, "plain">;
   models: z<NoInfer<string[] | undefined>, NoInfer<string[] | undefined>, "volatile">;
   automaticModelSelection: z<boolean, boolean, "volatile-defined">;
   contextWindow: z<number | null, number | null, "volatile-defined">;
@@ -707,6 +776,8 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   proxyUrl: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
   credentialFile: z<string | undefined, string | undefined, "plain">;
+  credentialRefresh: z<"external" | undefined, "external" | undefined, "plain">;
+  searchPolicy: z<"external" | undefined, "external" | undefined, "plain">;
   models: z<NoInfer<string[] | undefined>, NoInfer<string[] | undefined>, "volatile">;
   automaticModelSelection: z<boolean, boolean, "volatile-defined">;
   contextWindow: z<number | null, number | null, "volatile-defined">;
@@ -726,4 +797,4 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   proxyUrl: z<string, string, "volatile-defined">;
 }>>, "plain">;
 declare function apply(ctx: Context, config: Config): void;
-export { Config, type ContextWindowPreferences, DEFAULT_CONTEXT_WINDOW_PREFERENCES, DEFAULT_FAST_MODE_PREFERENCES, DEFAULT_IMAGE_TOOL_PREFERENCES, DEFAULT_OPENAI_CODEX_IMAGE_MODEL, DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE, DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS, DEFAULT_OPENAI_CODEX_SEARCH_MODE, DEFAULT_OPENAI_CODEX_SEARCH_MODEL, DEFAULT_PROXY_PREFERENCES, DEFAULT_RESPONSE_API_PREFERENCES, DEFAULT_SEARCH_PREFERENCES, type FastModePreferences, FastModeRegistry, IMAGEGEN_TOOL_NAME, ImageToolPolicy, type ImageToolPreferences, OPENAI_CODEX_AUTH_FILENAME, OPENAI_CODEX_BASE_URL, OPENAI_CODEX_FAST_MODE_MAX_SESSIONS, OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH, OPENAI_CODEX_FAST_MODE_PATH, OPENAI_CODEX_IMAGE_EDITS_URL, OPENAI_CODEX_IMAGE_GENERATIONS_URL, OPENAI_CODEX_IMAGE_MODEL, OPENAI_CODEX_IMAGE_MODELS, OPENAI_CODEX_PROVIDER, OPENAI_CODEX_REAUTH_REQUIRED_CODE, OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE, OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT, OPENAI_CODEX_SEARCH_PROVIDER, OPENAI_CODEX_SEARCH_URL, OPENAI_CODEX_USAGE_URL, type OpenAICodexAuthStatus, OpenAICodexCredentialStore, type OpenAICodexCredits, type OpenAICodexDiagnosticOptions, type OpenAICodexDiagnosticReport, OpenAICodexImageClient, type OpenAICodexImageModel, type OpenAICodexIndividualLimit, type OpenAICodexProxyMode, OpenAICodexProxyTransport, type OpenAICodexRateLimit, type OpenAICodexRateLimitWindow, OpenAICodexReauthRequiredError, type OpenAICodexSearchContextSize, type OpenAICodexSearchMode, OpenAICodexSearchProvider, type OpenAICodexSearchProviderOptions, type OpenAICodexSearchRequestRecord, OpenAICodexService, type OpenAICodexServiceOptions, type OpenAICodexUsage, type ProxyPreferences, type ResponseApiPreferences, type SearchPreferences, WEB_RUN_TOOL_NAME, apply, assertNoOpenAICodexProviderConflict, diagnoseOpenAICodex, inject, installOpenAICodexSearchEvent, isFastModeSessionId, isOpenAICodexImageModel, isOpenAICodexReauthRequiredError, loginOpenAICodex, logoutOpenAICodex, mapOpenAICodexSearchResponse, name, normalizeProxyUrl, openAICodexAuthPath, openAICodexAuthStatus, openAICodexConflictMessage, parseOpenAICodexUsage, readOpenAICodexRateLimits };
+export { Config, type ContextWindowPreferences, DEFAULT_CONTEXT_WINDOW_PREFERENCES, DEFAULT_FAST_MODE_PREFERENCES, DEFAULT_IMAGE_TOOL_PREFERENCES, DEFAULT_OPENAI_CODEX_IMAGE_MODEL, DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE, DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS, DEFAULT_OPENAI_CODEX_SEARCH_MODE, DEFAULT_OPENAI_CODEX_SEARCH_MODEL, DEFAULT_PROXY_PREFERENCES, DEFAULT_RESPONSE_API_PREFERENCES, DEFAULT_SEARCH_PREFERENCES, type FastModePreferences, FastModeRegistry, IMAGEGEN_TOOL_NAME, ImageToolPolicy, type ImageToolPreferences, OPENAI_CODEX_AUTH_FILENAME, OPENAI_CODEX_BASE_URL, OPENAI_CODEX_EXTERNAL_REFRESH_CODE, OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE, OPENAI_CODEX_FAST_MODE_MAX_SESSIONS, OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH, OPENAI_CODEX_FAST_MODE_PATH, OPENAI_CODEX_IMAGE_EDITS_URL, OPENAI_CODEX_IMAGE_GENERATIONS_URL, OPENAI_CODEX_IMAGE_MODEL, OPENAI_CODEX_IMAGE_MODELS, OPENAI_CODEX_PROVIDER, OPENAI_CODEX_REAUTH_REQUIRED_CODE, OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE, OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT, OPENAI_CODEX_SEARCH_PROVIDER, OPENAI_CODEX_SEARCH_URL, OPENAI_CODEX_USAGE_URL, type OpenAICodexAuthStatus, type OpenAICodexCredentialRefresh, type OpenAICodexCredentialRefreshResult, OpenAICodexCredentialStore, type OpenAICodexCredentialStoreOptions, type OpenAICodexCredits, type OpenAICodexDiagnosticOptions, type OpenAICodexDiagnosticReport, OpenAICodexExternalRefreshError, OpenAICodexImageClient, type OpenAICodexImageModel, type OpenAICodexIndividualLimit, type OpenAICodexProxyMode, OpenAICodexProxyTransport, type OpenAICodexRateLimit, type OpenAICodexRateLimitWindow, OpenAICodexReauthRequiredError, type OpenAICodexSearchContextSize, type OpenAICodexSearchMode, type OpenAICodexSearchPolicy, OpenAICodexSearchProvider, type OpenAICodexSearchProviderOptions, type OpenAICodexSearchRequestRecord, OpenAICodexService, type OpenAICodexServiceOptions, type OpenAICodexUsage, type ProxyPreferences, type ResponseApiPreferences, type SearchPreferences, WEB_RUN_TOOL_NAME, apply, assertNoOpenAICodexProviderConflict, diagnoseOpenAICodex, inject, installOpenAICodexSearchEvent, isFastModeSessionId, isOpenAICodexExternalRefreshError, isOpenAICodexImageModel, isOpenAICodexReauthRequiredError, loginOpenAICodex, logoutOpenAICodex, mapOpenAICodexSearchResponse, name, normalizeProxyUrl, openAICodexAuthPath, openAICodexAuthStatus, openAICodexConflictMessage, parseOpenAICodexUsage, readOpenAICodexRateLimits, refreshOpenAICodexCredential };

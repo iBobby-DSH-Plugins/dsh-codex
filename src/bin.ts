@@ -12,11 +12,13 @@ import {
   logoutOpenAICodex,
   openAICodexAuthPath,
   openAICodexAuthStatus,
+  refreshOpenAICodexCredential,
 } from './index.ts'
+import { OpenAICodexCredentialStore } from './store.ts'
 import { CODEX_CONNECT_VERSION } from './doctor.ts'
 import { normalizeTrustedOrigin, OpenAICodexTrustedOriginsStore } from './trusted-origins.ts'
 
-type Action = 'doctor' | 'login' | 'logout' | 'repair-session' | 'status' | 'trust-origin' | 'trusted-origins' | 'untrust-origin'
+type Action = 'doctor' | 'login' | 'logout' | 'refresh' | 'repair-session' | 'status' | 'trust-origin' | 'trusted-origins' | 'untrust-origin'
 type DiagnosticReport = Awaited<ReturnType<typeof diagnoseOpenAICodex>>
 
 const JSON_SCHEMA_VERSION = 1
@@ -95,6 +97,7 @@ async function answerPrompt(
 function printHelp(): void {
   process.stdout.write([
     'Usage: dsh plugin --profile <name> exec dsh-codex <doctor|login|logout|status> [--device-code|--json]',
+    '       dsh plugin --profile <name> exec dsh-codex refresh --json',
     '       dsh plugin --profile <name> exec dsh-codex repair-session [file-or-directory] [--apply] [--json]',
     '       dsh plugin --profile <name> exec dsh-codex trust-origin <origin>',
     '       dsh plugin --profile <name> exec dsh-codex trusted-origins [--json]',
@@ -103,6 +106,7 @@ function printHelp(): void {
     '  doctor         inspect secret-free runtime and OAuth file metadata',
     '  login          sign in with a separate ChatGPT OAuth session',
     '  logout         remove the dsh credential without changing ~/.codex',
+    '  refresh        refresh the stored OAuth credential once and print its expiry/account (JSON only)',
     '  repair-session scan $DSH_HOME/sessions, a directory, or one generation for retired Codex search events',
     '  status         report non-secret dsh credential state',
     '  trust-origin   allow one exact browser origin to reach Web OAuth routes',
@@ -153,9 +157,9 @@ export async function run(argv: readonly string[]): Promise<number> {
     return 0
   }
   const [rawAction, ...flags] = argv
-  const actions: readonly Action[] = ['doctor', 'login', 'logout', 'repair-session', 'status', 'trust-origin', 'trusted-origins', 'untrust-origin']
+  const actions: readonly Action[] = ['doctor', 'login', 'logout', 'refresh', 'repair-session', 'status', 'trust-origin', 'trusted-origins', 'untrust-origin']
   if (!actions.includes(rawAction as Action)) {
-    process.stderr.write(`dsh-codex: expected doctor, login, logout, repair-session, status, trust-origin, trusted-origins, or untrust-origin; got ${JSON.stringify(rawAction)}\n`)
+    process.stderr.write(`dsh-codex: expected doctor, login, logout, refresh, repair-session, status, trust-origin, trusted-origins, or untrust-origin; got ${JSON.stringify(rawAction)}\n`)
     return 1
   }
   const action = rawAction as Action
@@ -172,6 +176,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     || (deviceCode && action !== 'login')
     || (applyRepair && action !== 'repair-session')
     || (jsonOutput && (action === 'login' || action === 'logout' || deviceCode))
+    || (action === 'refresh' && !jsonOutput)
     || positional.length > 1
     || (requiresArgument && (argument === undefined || optionFlags.length !== 0))) {
     process.stderr.write(`dsh-codex: invalid options for ${action}: ${flags.join(' ')}\n`)
@@ -262,6 +267,11 @@ export async function run(argv: readonly string[]): Promise<number> {
         await logoutOpenAICodex()
         process.stdout.write(`OpenAI Codex: signed out; removed ${openAICodexAuthPath()}\n`)
         return 0
+      case 'refresh': {
+        const result = await refreshOpenAICodexCredential(new OpenAICodexCredentialStore())
+        printJson({ expiresAt: result.expiresAt, accountId: result.accountId })
+        return 0
+      }
       case 'login': {
         const readline = createInterface({ input: process.stdin, output: process.stdout })
         try {

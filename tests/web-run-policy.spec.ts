@@ -21,7 +21,7 @@ const signal = new AbortController().signal
 let root: Context | undefined
 afterEach(async () => { await root?.fiber.dispose(); root = undefined })
 
-async function fixture(mountImmediately = true) {
+async function fixture(mountImmediately = true, searchPolicy?: 'external') {
   const ctx = new Context()
   root = ctx
   await ctx.plugin(SystemPrompt)
@@ -70,6 +70,7 @@ async function fixture(mountImmediately = true) {
   const mount = () => ctx.plugin(Object.assign((policyCtx: Context) => { refresh = installWebRunPolicy(policyCtx, {
     enabled: () => enabled,
     ready,
+    ...(searchPolicy === undefined ? {} : { searchPolicy }),
     createTool: fail => defineTool({
       name: 'web_run',
       description: 'Codex search',
@@ -251,5 +252,37 @@ describe('Codex web_run tool admission', () => {
     expect(await app.call(agent, initial, 'web_search')).toMatchObject({ isError: false, value: 'web_search' })
     agent.session.append('step/end', { turn: 1, step: 1 })
     expect(names(await app.step(), agent)).toEqual(['web_run'])
+  })
+
+  it('external search policy never restricts native tools and keeps web_run callable after failure', async () => {
+    const app = await fixture(true, 'external')
+    const agent = app.first
+    const restrict = vi.spyOn(agent.ctx.tools, 'restrict')
+    app.enable(true)
+    await app.refresh()
+    expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_run', 'web_search'])
+    expect(restrict).not.toHaveBeenCalled()
+    expect(app.ctx.tools.get('web_run', agent)).toBeDefined()
+
+    agent.session.append('turn/start', { turn: 1 })
+    const failing = vi.fn(async (execution: ToolExecution, fail: (execution: ToolExecution) => void) => {
+      fail(execution)
+      throw new Error('Codex request failed')
+    })
+    app.onSearch(failing)
+    expect(await app.call(agent, await app.step())).toMatchObject({ isError: true })
+    expect(failing).toHaveBeenCalledTimes(1)
+
+    const recovered = vi.fn(async () => 'recovered')
+    app.onSearch(recovered)
+    expect(await app.call(agent, await app.step())).toMatchObject({ isError: false, value: 'recovered' })
+    expect(recovered).toHaveBeenCalledTimes(1)
+    expect(restrict).not.toHaveBeenCalled()
+    expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_run', 'web_search'])
+
+    app.enable(false)
+    await app.refresh()
+    expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_search'])
+    expect(restrict).not.toHaveBeenCalled()
   })
 })

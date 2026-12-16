@@ -14,7 +14,7 @@ import type {
   WebSearchSource,
 } from '@deepseek-ai/dsh-web'
 import type { OpenAICodexCredentialStore } from './store.ts'
-import { OPENAI_CODEX_PROVIDER } from './store.ts'
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from './store.ts'
 
 /** Stable dsh web-provider id selected by the bundle patch. */
 export const OPENAI_CODEX_SEARCH_PROVIDER = OPENAI_CODEX_PROVIDER
@@ -260,7 +260,7 @@ export class OpenAICodexSearchClient {
   private readonly models: Models
 
   constructor(private readonly options: Pick<OpenAICodexSearchProviderOptions, 'credentials' | 'fetch'>) {
-    const models = createModels({ credentials: options.credentials })
+    const models = createModels({ credentials: openAICodexProviderCredentialStore(options.credentials) })
     models.setProvider(openaiCodexProvider(options.fetch))
     this.models = models
   }

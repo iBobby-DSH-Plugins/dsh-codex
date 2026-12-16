@@ -9,6 +9,7 @@ const mocked = vi.hoisted(() => ({
   logout: vi.fn(),
   authPath: vi.fn(() => '/Users/fixture/.dsh/openai-codex-auth.json'),
   authStatus: vi.fn(),
+  refresh: vi.fn(),
   repairSessions: vi.fn(),
 }))
 
@@ -22,6 +23,7 @@ vi.mock('../src/index.ts', () => ({
   logoutOpenAICodex: mocked.logout,
   openAICodexAuthPath: mocked.authPath,
   openAICodexAuthStatus: mocked.authStatus,
+  refreshOpenAICodexCredential: mocked.refresh,
 }))
 
 import { run } from '../src/bin.ts'
@@ -77,6 +79,7 @@ describe('dsh-codex CLI', () => {
     expect(output).toContain('exec dsh-codex trust-origin <origin>')
     expect(output).toContain('exec dsh-codex trusted-origins [--json]')
     expect(output).toContain('exec dsh-codex repair-session [file-or-directory] [--apply] [--json]')
+    expect(output).toContain('exec dsh-codex refresh --json')
     expect(output).toContain('doctor         inspect secret-free')
   })
 
@@ -273,6 +276,10 @@ describe('dsh-codex CLI', () => {
     ['status', '--device-code'],
     ['login', '--device-code', '--json'],
     ['status', '--apply'],
+    ['refresh'],
+    ['refresh', '--json', '--device-code'],
+    ['refresh', '--json', '--apply'],
+    ['refresh', '--json', 'extra'],
   ] as const)('rejects unsupported flags for %s', async (...argv) => {
     let output = ''
     vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
@@ -282,5 +289,41 @@ describe('dsh-codex CLI', () => {
 
     await expect(run(argv)).resolves.toBe(1)
     expect(output).toMatch(/^dsh-codex: invalid options for /)
+  })
+
+  it('prints only expiry and account id as JSON for refresh', async () => {
+    mocked.refresh.mockResolvedValue({
+      expiresAt: 4_102_444_800_000,
+      accountId: 'account-fixture',
+      access: 'fixture-access-token',
+      refresh: 'fixture-refresh-token',
+    })
+    let output = ''
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk)
+      return true
+    })
+
+    await expect(run(['refresh', '--json'])).resolves.toBe(0)
+    expect(JSON.parse(output)).toEqual({ expiresAt: 4_102_444_800_000, accountId: 'account-fixture' })
+    expect(mocked.refresh).toHaveBeenCalledOnce()
+    for (const secret of ['fixture-access-token', 'fixture-refresh-token']) {
+      expect(output).not.toContain(secret)
+    }
+  })
+
+  it('exits 1 and redacts tokens when refresh fails', async () => {
+    const token = 'eyJheader.payload.signature'
+    mocked.refresh.mockRejectedValue(new Error(`refresh failed refresh_token=secret-value ${token}`))
+    let output = ''
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk)
+      return true
+    })
+
+    await expect(run(['refresh', '--json'])).resolves.toBe(1)
+    expect(output).toMatch(/^dsh-codex: refresh failed:/)
+    expect(output).not.toContain('secret-value')
+    expect(output).not.toContain(token)
   })
 })

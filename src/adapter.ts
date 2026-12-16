@@ -26,7 +26,7 @@ import type {
   ImageRequestTarget,
 } from "@deepseek-ai/dsh-attachment";
 import type { OpenAICodexCredentialStore } from "./store.ts";
-import { OPENAI_CODEX_PROVIDER } from "./store.ts";
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from "./store.ts";
 import { OpenAICodexResponseRuntime } from "./responses.ts";
 import type { OpenAICodexResponseRuntimeOptions } from "./responses.ts";
 import { expandCodexReasoning, mergeCodexReasoning } from "./reasoning-display.ts";
@@ -533,7 +533,7 @@ export function createOpenAICodexAdapter(
   } = {},
 ): OpenAICodexAdapter {
   const provider = requestProvider(modelProvider, requestFetch);
-  const auth = { credentials, authContext: OPENAI_CODEX_AUTH_CONTEXT };
+  const auth = { credentials: openAICodexProviderCredentialStore(credentials), authContext: OPENAI_CODEX_AUTH_CONTEXT };
   const models: MutableModels = createModels(auth);
   models.setProvider(provider);
   const resolveAccess = async () => (await models.getAuth(OPENAI_CODEX_PROVIDER))?.auth.apiKey;

@@ -3,7 +3,7 @@
 import { createModels } from '@earendil-works/pi-ai'
 import { openaiCodexProvider } from './oauth-provider.ts'
 import type { OpenAICodexCredentialStore } from './store.ts'
-import { OPENAI_CODEX_PROVIDER } from './store.ts'
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from './store.ts'
 
 /** Fixed endpoint used by the official Codex client for ChatGPT rate limits. */
 export const OPENAI_CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
@@ -283,7 +283,7 @@ export async function readOpenAICodexRateLimits(
   requestFetch: typeof globalThis.fetch = globalThis.fetch,
   expectedAccountId?: string,
 ): Promise<OpenAICodexUsage> {
-  const models = createModels({ credentials: store })
+  const models = createModels({ credentials: openAICodexProviderCredentialStore(store) })
   models.setProvider(openaiCodexProvider(requestFetch))
   const auth = await models.getAuth(OPENAI_CODEX_PROVIDER)
   const credential = await store.read(OPENAI_CODEX_PROVIDER)

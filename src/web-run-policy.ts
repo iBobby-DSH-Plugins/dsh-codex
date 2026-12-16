@@ -8,9 +8,14 @@ export interface WebRunPolicyOptions {
   readonly enabled: () => boolean
   readonly ready: (signal: AbortSignal) => Promise<boolean>
   readonly createTool: (onRequestError: (execution: ToolExecution) => void) => ToolDefinition
+  /** `external` leaves native-tool selection and failure recovery to the host. */
+  readonly searchPolicy?: OpenAICodexSearchPolicy
 }
 
-type ToolMode = 'native' | 'codex' | 'fetch-only'
+/** Plugin config for Codex search admission ownership. */
+export type OpenAICodexSearchPolicy = 'external'
+
+type ToolMode = 'native' | 'codex' | 'fetch-only' | 'external'
 
 /** The registry is consulted before agent/pre-step. Publish only at Agent boundaries. */
 export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions): () => Promise<void> {
@@ -33,9 +38,10 @@ export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions):
     ...webRun,
     async execute(args, execution) {
       const agent = execution.agent
-      if (!agent || states.get(agent)?.mode !== 'codex') throw new Error('Codex search is not active for this session.')
+      const state = agent === undefined ? undefined : states.get(agent)
+      if (!agent || (state?.mode !== 'codex' && state?.mode !== 'external')) throw new Error('Codex search is not active for this session.')
       const turn = currentTurn(agent)
-      if (failedTurns.get(agent.session) === turn) {
+      if (state.mode === 'codex' && failedTurns.get(agent.session) === turn) {
         throw new Error('Codex search is unavailable for this turn. Use web_fetch for known URLs.')
       }
       if (turn !== null) requests.set(execution, turn)
@@ -53,6 +59,16 @@ export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions):
   function publish(agent: Agent) {
     const state = states.get(agent)
     if (!state) return
+    if (options.searchPolicy === 'external') {
+      const visible = options.enabled() && state.ready
+      const mode: ToolMode = visible ? 'external' : 'native'
+      if (mode === state.mode) return
+      state.release?.()
+      delete state.release
+      registry.set(agent, visible ? [definition.name] : [])
+      state.mode = mode
+      return
+    }
     const mode = !options.enabled() ? 'native' : failed(agent) ? 'fetch-only' : state.ready ? 'codex' : 'native'
     if (mode === state.mode) return
     const release = mode === 'native' ? undefined : agent.ctx.tools.restrict({

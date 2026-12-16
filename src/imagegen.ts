@@ -13,7 +13,7 @@ import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { OpenAICodexCredentialStore } from './store.ts'
-import { OPENAI_CODEX_PROVIDER } from './store.ts'
+import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from './store.ts'
 import { OPENAI_CODEX_BASE_URL } from './search.ts'
 import { writeWorkspaceBytes } from './binary-fs.ts'
 import { assertImageCapable } from './image-capability.ts'
@@ -190,7 +190,7 @@ export class OpenAICodexImageClient {
     private readonly credentials: OpenAICodexCredentialStore,
     private readonly requestFetch: typeof globalThis.fetch = globalThis.fetch,
   ) {
-    const models = createModels({ credentials })
+    const models = createModels({ credentials: openAICodexProviderCredentialStore(credentials) })
     models.setProvider(openaiCodexProvider(requestFetch))
     this.models = models
   }

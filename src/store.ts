@@ -6,6 +6,7 @@
 import { lstat, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Credential, CredentialInfo, CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
+import { ModelsError } from '@earendil-works/pi-ai'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { decodeCredentialDocument, isImageApiKey } from './credential-document.ts'
@@ -18,6 +19,52 @@ export const OPENAI_CODEX_AUTH_FILENAME = '.openai-codex-auth.json'
 
 /** Current on-disk format; pre-release readers reject every other version. */
 const AUTH_FORMAT_VERSION = 1
+
+/** Plugin config value that makes credential storage read-only for an external refresher. */
+export type OpenAICodexCredentialRefresh = 'external'
+
+/** Options for {@link OpenAICodexCredentialStore}. */
+export interface OpenAICodexCredentialStoreOptions {
+  /** Set to `external` when another process owns OAuth refresh and credential writes. */
+  credentialRefresh?: OpenAICodexCredentialRefresh
+}
+
+/** Stable reason code for provider auth that requires the external refresher. */
+export const OPENAI_CODEX_EXTERNAL_REFRESH_CODE = 'OPENAI_CODEX_EXTERNAL_REFRESH_REQUIRED' as const
+
+/** Fixed, secret-free provider-auth failure in external refresh mode. */
+export const OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE =
+  'OpenAI Codex access token expired; waiting for the external refresher'
+
+/** Fixed error for a write attempted on an external-mode credential store. */
+export const OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE =
+  'OpenAI Codex credential store is read-only while credentialRefresh is external'
+
+/** Fixed error for OAuth sign-in or sign-out while another process owns refresh. */
+export const OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE =
+  'OpenAI Codex sign-in and sign-out are unavailable while credentialRefresh is external'
+
+/** Raised when provider auth needs an unexpired access token after one external re-read. */
+export class OpenAICodexExternalRefreshError extends ModelsError {
+  readonly reason = OPENAI_CODEX_EXTERNAL_REFRESH_CODE
+
+  constructor() {
+    super('oauth', OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE)
+    this.name = 'OpenAICodexExternalRefreshError'
+  }
+}
+
+/** Identify an external-refresh provider-auth failure, including pi-ai's wrapped read error. */
+export function isOpenAICodexExternalRefreshError(error: unknown): boolean {
+  let current: unknown = error
+  for (let depth = 0; depth < 5; depth++) {
+    if (current instanceof OpenAICodexExternalRefreshError) return true
+    if (!(current instanceof Error)) return false
+    if (current.message.includes(OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE)) return true
+    current = (current as Error & { cause?: unknown }).cause
+  }
+  return false
+}
 
 // Shared by store instances in this process; external tools need no lock protocol.
 const pendingWrites = new Map<string, Promise<unknown>>()
@@ -63,7 +110,7 @@ async function assertOwnerOnly(filename: string): Promise<void> {
 }
 
 /** Validate the strict JSON document without quoting token-bearing input. */
-function parseDocument(text: string, filename: string): AuthDocument {
+function parseDocument(text: string, filename: string, allowMissingRefresh = false): AuthDocument {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -96,7 +143,14 @@ function parseDocument(text: string, filename: string): AuthDocument {
   }
   if (credential['type'] !== 'oauth') throw new Error(`openai-codex: ${filename} credential type must be oauth`)
   for (const key of ['access', 'refresh', 'accountId'] as const) {
-    if (typeof credential[key] !== 'string' || credential[key].length === 0) {
+    const value = credential[key]
+    if (key === 'refresh' && allowMissingRefresh) {
+      if (value !== undefined && typeof value !== 'string') {
+        throw new Error(`openai-codex: ${filename} credential refresh must be a non-empty string`)
+      }
+      continue
+    }
+    if (typeof value !== 'string' || value.length === 0) {
       throw new Error(`openai-codex: ${filename} credential ${key} must be a non-empty string`)
     }
   }
@@ -107,7 +161,10 @@ function parseDocument(text: string, filename: string): AuthDocument {
     if (credential[key] !== undefined && (typeof credential[key] !== 'string' || !credential[key]))
       throw new Error(`openai-codex: invalid credential ${key}`)
   }
-  return { version: AUTH_FORMAT_VERSION, credential: credential as unknown as OAuthCredential, ...extra }
+  const normalized = allowMissingRefresh && typeof credential['refresh'] !== 'string'
+    ? { ...credential, refresh: '' }
+    : credential
+  return { version: AUTH_FORMAT_VERSION, credential: normalized as unknown as OAuthCredential, ...extra }
 }
 
 /** Detach a credential from callers that may mutate provider-owned extras. */
@@ -129,14 +186,22 @@ export class OpenAICodexCredentialStore implements CredentialStore {
   /** Absolute credential document path. */
   readonly filename: string
 
+  /** Configured credential refresh mode. */
+  readonly credentialRefresh: OpenAICodexCredentialRefresh | undefined
+
   /**
    * @param filename - explicit document path, defaulting under `$DSH_HOME`.
    */
   private readonly shared: boolean
-  constructor(filename?: string) {
+  constructor(filename?: string, options: OpenAICodexCredentialStoreOptions = {}) {
     this.shared = filename !== undefined
+    this.credentialRefresh = options.credentialRefresh
     if (filename !== undefined && !isAbsolute(filename)) throw new Error('openai-codex: credentialFile must be an absolute path')
     this.filename = resolve(filename ?? openAICodexAuthPath())
+  }
+
+  private get externalRefresh(): boolean {
+    return this.credentialRefresh === 'external'
   }
 
   private async readDocumentText(): Promise<string | undefined> {
@@ -159,14 +224,18 @@ export class OpenAICodexCredentialStore implements CredentialStore {
   private async readCurrent(): Promise<OAuthCredential | undefined> {
     const text = await this.readDocumentText()
     if (text === undefined) return undefined
-    const credential = this.shared ? decodeCredentialDocument(text).credential : parseDocument(text, this.filename).credential
+    const credential = this.shared
+      ? decodeCredentialDocument(text, { allowMissingRefresh: this.externalRefresh }).credential
+      : parseDocument(text, this.filename, this.externalRefresh).credential
     return credential ? cloneCredential(credential) : undefined
   }
 
   async readImageApiKey(): Promise<string | undefined> {
     const text = await this.readDocumentText()
     if (text === undefined) return undefined
-    return (this.shared ? decodeCredentialDocument(text) : parseDocument(text, this.filename)).imageApiKey
+    return (this.shared
+      ? decodeCredentialDocument(text, { allowMissingRefresh: this.externalRefresh })
+      : parseDocument(text, this.filename, this.externalRefresh)).imageApiKey
   }
 
   async imageApiKeyMask(): Promise<string | null> {
@@ -176,6 +245,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
 
   async saveImageApiKey(key: string): Promise<void> {
     if (!isImageApiKey(key)) throw new Error('openai-codex: invalid image API key')
+    if (this.externalRefresh) throw new Error(OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE)
     await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
     const coordinate = this.shared ? serialize : withFileLock
     await coordinate(this.filename, async () => {
@@ -211,6 +281,13 @@ export class OpenAICodexCredentialStore implements CredentialStore {
   ): Promise<Credential | undefined> {
     if (providerId !== OPENAI_CODEX_PROVIDER) {
       throw new Error(`openai-codex: credential store does not own provider "${providerId}"`)
+    }
+    if (this.externalRefresh) {
+      const current = await this.readCurrent()
+      if (current === undefined || !(current.expires > Date.now())) {
+        throw new OpenAICodexExternalRefreshError()
+      }
+      return current
     }
     await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
     const coordinate = this.shared ? serialize : withFileLock
@@ -249,6 +326,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
   /** @inheritdoc */
   async delete(providerId: string): Promise<void> {
     if (providerId !== OPENAI_CODEX_PROVIDER) return
+    if (this.externalRefresh) throw new Error(OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE)
     await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
     if (!this.shared) {
       await withFileLock(this.filename, async () => {
@@ -269,5 +347,32 @@ export class OpenAICodexCredentialStore implements CredentialStore {
       const document = decodeCredentialDocument(text)
       await writeFileAtomic(this.filename, `${JSON.stringify(document.update(undefined), null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
     })
+  }
+}
+
+/**
+ * Credential store for pi-ai provider auth: external mode re-reads the file
+ * once for a missing or expired access token, then fails without refreshing.
+ */
+export function openAICodexProviderCredentialStore(store: OpenAICodexCredentialStore): CredentialStore {
+  if (store.credentialRefresh !== 'external') return store
+  const usable = (credential: Credential | undefined): credential is OAuthCredential =>
+    credential?.type === 'oauth'
+    && typeof credential.expires === 'number'
+    && Number.isFinite(credential.expires)
+    && credential.expires > Date.now()
+  const readUsable = async (providerId: string): Promise<Credential | undefined> => {
+    if (providerId !== OPENAI_CODEX_PROVIDER) return store.read(providerId)
+    const first = await store.read(providerId)
+    if (usable(first)) return first
+    const second = await store.read(providerId)
+    if (usable(second)) return second
+    throw new OpenAICodexExternalRefreshError()
+  }
+  return {
+    read: async (providerId) => readUsable(providerId),
+    list: async () => store.list(),
+    modify: (providerId, fn) => store.modify(providerId, fn),
+    delete: async (providerId) => store.delete(providerId),
   }
 }

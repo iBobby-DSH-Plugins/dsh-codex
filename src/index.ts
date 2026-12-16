@@ -31,6 +31,7 @@ import { DEFAULT_AUTOMATIC_MODEL_SELECTION, DEFAULT_SEARCH_PREFERENCES, ImageToo
 import { FastModeRegistry } from "./fast-mode.ts";
 import { webRunTool } from "./web-run.ts";
 import { installWebRunPolicy } from "./web-run-policy.ts";
+import type { OpenAICodexSearchPolicy } from "./web-run-policy.ts";
 import { WebRunReadiness } from "./web-run-readiness.ts";
 import { ASTRA_MEDIA_MODEL, getOpenAICodexModelCapabilities } from "./model-catalog.ts";
 import { installReasoningUpdates } from "./reasoning-updates.ts";
@@ -140,14 +141,23 @@ export {
   loginOpenAICodex,
   logoutOpenAICodex,
   openAICodexAuthStatus,
+  refreshOpenAICodexCredential,
 } from "./auth.ts";
-export type { OpenAICodexAuthStatus } from "./auth.ts";
+export type { OpenAICodexAuthStatus, OpenAICodexCredentialRefreshResult } from "./auth.ts";
 export {
   OpenAICodexCredentialStore,
   OPENAI_CODEX_AUTH_FILENAME,
+  OPENAI_CODEX_EXTERNAL_REFRESH_CODE,
+  OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE,
+  OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE,
+  OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE,
   OPENAI_CODEX_PROVIDER,
+  OpenAICodexExternalRefreshError,
+  isOpenAICodexExternalRefreshError,
   openAICodexAuthPath,
 } from "./store.ts";
+export type { OpenAICodexCredentialRefresh, OpenAICodexCredentialStoreOptions } from "./store.ts";
+export type { OpenAICodexSearchPolicy } from "./web-run-policy.ts";
 export {
   DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE,
   DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS,
@@ -177,6 +187,10 @@ export const inject = ["llm", "web"];
 export interface Config {
   /** Absolute shared OAuth JSON path; omitted to retain independent dsh storage. */
   credentialFile?: string;
+  /** Set to `external` when another process owns refresh-token writes. */
+  credentialRefresh?: "external";
+  /** Set to `external` when the host owns search tool admission and failure recovery. */
+  searchPolicy?: OpenAICodexSearchPolicy;
   /** Model ids advertised by the provider; omitted to advertise the full catalog. */
   models?: string[];
   /** Automatically show the newest model in each managed GPT family. */
@@ -220,6 +234,8 @@ const modelContextWindowsSchema: z<ModelContextWindows, ModelContextWindows, "vo
 
 export const Config = z.object({
   credentialFile: z.union([z.const(undefined), z.string()]),
+  credentialRefresh: z.union([z.const(undefined), z.const("external")]),
+  searchPolicy: z.union([z.const(undefined), z.const("external")]),
   models: z.union([z.const(undefined), z.array(z.string())]).volatile(),
   automaticModelSelection: z.boolean().default(DEFAULT_AUTOMATIC_MODEL_SELECTION).volatile(),
   contextWindow: z.union([
@@ -277,11 +293,14 @@ export function apply(ctx: Context, config: Config): void {
   const settingsNamespace = (ctx.fiber as unknown as {
     entry?: { options?: { id?: string } };
   }).entry?.options?.id ?? name;
-  const credentials = new OpenAICodexCredentialStore(config.credentialFile);
+  const credentials = new OpenAICodexCredentialStore(
+    config.credentialFile,
+    config.credentialRefresh === "external" ? { credentialRefresh: "external" } : {},
+  );
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init), credentials);
   let refreshMedia: (() => void) | undefined;
   let refreshSearch: (() => void) | undefined;
-  const searchReadiness = new WebRunReadiness(credentials, (input, init) => service.proxy.fetch(input, init));
+  const searchReadiness: WebRunReadiness = new WebRunReadiness(credentials, (input, init) => service.proxy.fetch(input, init));
   let registration: AdapterRegistrationHandle | undefined;
   const announceCatalog = (): void => { registration?.replace([OPENAI_CODEX_PROVIDER]); refreshMedia?.(); };
   const refreshCatalog = async (etag?: string): Promise<void> => {
@@ -302,8 +321,9 @@ export function apply(ctx: Context, config: Config): void {
     proxyMode: liveValue(config.proxyMode, DEFAULT_PROXY_PREFERENCES.proxyMode),
     proxyUrl: liveValue(config.proxyUrl, DEFAULT_PROXY_PREFERENCES.proxyUrl),
   });
-  const service = new OpenAICodexService({
+  const service: OpenAICodexService = new OpenAICodexService({
     credentials,
+    searchReadiness,
     onAccountChanged() {
       searchReadiness.reset();
       refreshSearch?.();
@@ -412,6 +432,7 @@ export function apply(ctx: Context, config: Config): void {
     const refresh = installWebRunPolicy(toolCtx, {
       enabled: () => service.searchPreferences().useCodexSearch,
       ready: searchReadiness.check,
+      ...(config.searchPolicy === "external" ? { searchPolicy: "external" as const } : {}),
       createTool: onRequestError => webRunTool({
         credentials,
         fetch: service.proxy.fetch,

@@ -140,6 +140,8 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 `web_run` 支持网页、论文和图片搜索、打开网页、点链接、查找文本、PDF 页面截图，以及金融、天气、体育和时间查询。可以批量发起操作并复用结果引用 ID。如果旧配置显式把 `web.searchProvider` 固定为 `openai-codex`，请清除该覆盖，使关闭开关时沿用 DSH 的原生搜索配置。
 
+若由 host 插件按 agent 决定搜索工具并处理失败回退，请设置 `searchPolicy: external`。此模式下，Codex 搜索已开启且账号验证通过时插件仍会发布 `web_run`，但不会调用 `agent.ctx.tools.restrict`，请求失败后也不会隐藏 `web_run`，包装后的工具不再抛出内置的“本轮不可用”错误。请求错误通知和凭据缺失时的 readiness.reset() 仍然保留。host 可调用 `ctx.openAICodex.searchEnabled()` 与 `ctx.openAICodex.searchReady(signal?)`。省略 `searchPolicy` 时，原有的工具替换和同轮 `web_fetch` 回退行为完全不变。
+
 在 profile patch 中配置 `llm-openai-codex`：
 
 ```yaml
@@ -155,6 +157,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 | `searchMode` | `cached` | `cached`、`indexed`、`live` |
 | `searchContextSize` | `medium` | `low`、`medium`、`high` |
 | `searchMaxOutputTokens` | `10000` | 正整数 |
+| `searchPolicy` | 未设置（内置策略） | `external` |
 
 dsh-codex 0.3.0 不再写入已停用的 `web/openai-codex-search-llm-request` 事件。早期版本写入此外部事件时没有可忽略信封标记，后续 Harness 格式迁移可能因此拒绝原本完整的 Session。普通 `web_search` 调用与结果仍通过 Harness 现有的 `tool/call` 和 `tool/result` 事件持久化。
 
@@ -190,6 +193,21 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 选中的凭据只允许包含已识别的字段；存在未知字段时，在刷新或写入前拒绝使用，诊断仅指出字段名、不输出字段值。更新保留识别出的布局、已知元数据和其他 provider 的独立条目。provider 专属 OAuth 刷新函数保留并写回新的 access、refresh、ID token，以及可获取的 email，不再使用 pi-ai 丢弃身份字段的 token 投影。登录复用 pi-ai 的交互流程，随后补一次完整刷新再保存。响应缺少 ID token 时明确失败，而非悄悄保留过时身份。退出登录只清空选中的 OAuth 字段，不删除整个共享文件，也会影响使用该登录的其他程序。
 
 显式共享文件仅做进程内串行化，不使用 `.lock` 或刷新意图协议。写入前重新读取文件，检测到同一凭据被其他写入者更新则报错。同目录临时文件替换可在支持该语义的本地文件系统上避免本插件写出半截 JSON，但不保证断电持久性或与其他程序互斥。同时刷新仍可能竞争，写后读回校验也无法解决这一点。默认独立 dsh 存储继续保留原有跨进程锁。
+
+### 外部刷新模式
+
+若另一个进程持有 refresh token，并只发布 access token 供只读消费者使用，可显式启用：
+
+```yaml
+- id: llm-openai-codex
+  config:
+    credentialFile: /absolute/path/to/.openai-codex-auth.json
+    credentialRefresh: external
+```
+
+外部刷新模式下，选中的凭据文档可以省略 `refresh`，或将其设为空字符串；其余文档校验不变。插件不写凭据或图片密钥文件，不调用 OAuth 刷新，也不会从设置页或 Web 路由发起登录、登出。access token 缺失或过期时，provider auth 会重读文件一次以获取外部更新后的 token；仍不可用则以 `OpenAI Codex access token expired; waiting for the external refresher` 失败，不清除凭据，也不把状态改成需要重新登录。Web 登录和登出路由会返回明确错误。
+
+持有 refresh token 的进程可执行 `dsh-codex refresh --json`，或调用导出的 `refreshOpenAICodexCredential(store, fetch?)`，在原文件上刷新一次；两者只输出/返回 `{ expiresAt, accountId }`，不包含任何 token。外部刷新模式刻意不与该所有者增加锁或同步机制，因此只应由所有者持有并轮换 refresh token。未设置 `credentialRefresh` 时保持原有本地刷新与共享文件写入语义。
 
 ## 兼容性说明
 

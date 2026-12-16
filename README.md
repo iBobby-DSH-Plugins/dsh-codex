@@ -140,6 +140,8 @@ For an eligible Codex GPT conversation, the Web composer also exposes a session-
 
 `web_run` uses Codex's standalone search endpoint for web, scientific literature and image queries, opening pages and following links, finding text, PDF page screenshots, and finance, weather, sports and time lookups. You can batch operations and reuse reference IDs. If your profile explicitly pins `web.searchProvider` to `openai-codex` from an older setup, clear that override so the disabled switch uses your native DSH selection.
 
+Set `searchPolicy: external` when a host plugin owns per-agent search selection and failure fallback. In this mode the plugin still publishes `web_run` while Codex search is enabled and account-verified, but it never calls `agent.ctx.tools.restrict`, never hides `web_run` after a failed request, and the wrapped tool no longer throws the built-in "unavailable for this turn" error. Request-error notification and readiness reset on missing credentials remain active. The host can query `ctx.openAICodex.searchEnabled()` and `ctx.openAICodex.searchReady(signal?)`. With `searchPolicy` omitted, the default replacement and same-turn `web_fetch` fallback are unchanged.
+
 Configure the `llm-openai-codex` row in a profile patch:
 
 ```yaml
@@ -155,6 +157,7 @@ Configure the `llm-openai-codex` row in a profile patch:
 | `searchMode` | `cached` | `cached`, `indexed`, `live` |
 | `searchContextSize` | `medium` | `low`, `medium`, `high` |
 | `searchMaxOutputTokens` | `10000` | positive integer |
+| `searchPolicy` | undefined (built in) | `external` |
 
 dsh-codex 0.3.0 no longer writes the retired `web/openai-codex-search-llm-request` event. Earlier releases wrote that external event without an ignorable envelope marker, so a later Harness format migration can refuse the otherwise intact Session. Ordinary `web_search` calls and results remain durable through Harness's existing `tool/call` and `tool/result` events.
 
@@ -190,6 +193,21 @@ To share an existing login, set the plugin's `credentialFile` to an absolute JSO
 The selected credential must contain only recognized fields; unknown fields are rejected before refresh or writing, with field names but not values in diagnostics. Updates preserve the detected layout, recognized metadata, and other providers' independent entries. A provider-local OAuth refresh handler retains and writes the new access, refresh, and ID tokens, plus email when available, instead of pi-ai's reduced token projection. Login reuses pi-ai's interaction flow followed by one full refresh before saving. A response without an ID token fails explicitly rather than silently retaining stale identity. Logout clears the selected OAuth fields rather than deleting the shared document, and affects other consumers of that login.
 
 Explicit shared files use in-process serialization, with no `.lock` or refresh-intent protocol. Before writing, the plugin re-reads the document and rejects a detected competing credential change. Same-directory temporary-file replacement prevents partial JSON from this writer on supported local filesystems, but does not guarantee crash durability or mutual exclusion with other programs. Simultaneous refreshes can still race; read-back validation cannot solve that. Default separate dsh storage retains its existing cross-process lock.
+
+### External refresh mode
+
+When another process owns the refresh token and publishes access-token-only credentials for read-only consumers, opt in with:
+
+```yaml
+- id: llm-openai-codex
+  config:
+    credentialFile: /absolute/path/to/.openai-codex-auth.json
+    credentialRefresh: external
+```
+
+In external mode the selected credential document may omit `refresh` or set it to an empty string; every other document validation is unchanged. The plugin never writes credential or image-key files, never calls OAuth refresh, and never starts login or logout from Settings or the Web routes. When the access token is missing or expired, provider auth re-reads the file once for an externally updated token; if none is usable it fails with `OpenAI Codex access token expired; waiting for the external refresher` without clearing the credential or changing status to reauthorization-required. The Web sign-in and sign-out routes return an explicit error.
+
+The refresh-token owner can update the file once with `dsh-codex refresh --json`, or call the exported `refreshOpenAICodexCredential(store, fetch?)`; both print/return only `{ expiresAt, accountId }` and no token. External mode deliberately adds no lock or synchronization with that owner, so only the owner should hold and rotate the refresh token. The default `credentialRefresh` value keeps the existing local refresh and shared-file behavior unchanged.
 
 ## Compatibility notes
 
