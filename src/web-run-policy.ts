@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { OpenAICodexExternalRefreshError } from './store.ts'
 
 export interface WebRunPolicyOptions {
   readonly enabled: () => boolean
@@ -10,6 +11,8 @@ export interface WebRunPolicyOptions {
   readonly createTool: (onRequestError: (execution: ToolExecution) => void) => ToolDefinition
   /** `external` leaves native-tool selection and failure recovery to the host. */
   readonly searchPolicy?: OpenAICodexSearchPolicy
+  /** Local, network-free credential check used by the external search policy. */
+  readonly localReady?: (signal: AbortSignal) => Promise<boolean>
 }
 
 /** Plugin config for Codex search admission ownership. */
@@ -38,10 +41,26 @@ export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions):
     ...webRun,
     async execute(args, execution) {
       const agent = execution.agent
+      if (options.searchPolicy === 'external') {
+        let ready = false
+        try {
+          ready = await (options.localReady ?? options.ready)(execution.signal)
+        } catch (error) {
+          if (execution.signal.aborted) throw error
+        }
+        if (!ready) throw new OpenAICodexExternalRefreshError()
+        const turn = agent === undefined ? null : currentTurn(agent)
+        if (turn !== null) requests.set(execution, turn)
+        try {
+          return await webRun.execute(args, execution)
+        } finally {
+          requests.delete(execution)
+        }
+      }
       const state = agent === undefined ? undefined : states.get(agent)
-      if (!agent || (state?.mode !== 'codex' && state?.mode !== 'external')) throw new Error('Codex search is not active for this session.')
+      if (!agent || state?.mode !== 'codex') throw new Error('Codex search is not active for this session.')
       const turn = currentTurn(agent)
-      if (state.mode === 'codex' && failedTurns.get(agent.session) === turn) {
+      if (failedTurns.get(agent.session) === turn) {
         throw new Error('Codex search is unavailable for this turn. Use web_fetch for known URLs.')
       }
       if (turn !== null) requests.set(execution, turn)

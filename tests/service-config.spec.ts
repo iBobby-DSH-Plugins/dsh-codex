@@ -52,6 +52,11 @@ describe('credentialFile configuration seam', () => {
       await service.dispose()
     }
   })
+
+  it('defaults imagegenOutput to workspace and accepts attachment mode', () => {
+    expect(new Config().imagegenOutput).toBe('workspace')
+    expect(new Config({ imagegenOutput: 'attachment' }).imagegenOutput).toBe('attachment')
+  })
 })
 
 describe('Codex search preference', () => {

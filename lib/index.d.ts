@@ -121,6 +121,8 @@ type OpenAICodexImageModel = (typeof OPENAI_CODEX_IMAGE_MODELS)[number]["id"];
 declare const DEFAULT_OPENAI_CODEX_IMAGE_MODEL: OpenAICodexImageModel;
 declare const IMAGE_GENERATION_SERVICES: readonly ["subscription", "api-key"];
 type ImageGenerationService = (typeof IMAGE_GENERATION_SERVICES)[number];
+declare const IMAGEGEN_OUTPUT_MODES: readonly ["workspace", "attachment"];
+type ImagegenOutput = (typeof IMAGEGEN_OUTPUT_MODES)[number];
 declare function isOpenAICodexImageModel(value: unknown): value is OpenAICodexImageModel;
 /** User-controlled image-tool integration. */
 interface ImageToolPreferences {
@@ -741,6 +743,8 @@ interface Config {
   /** GPT Image backend used by imagegen. */
   imageGenerationModel?: string;
   imageGenerationService?: ImageGenerationService;
+  /** Workspace file output (default) or attachment-only delivery for imagegen. */
+  imagegenOutput?: ImagegenOutput;
   /** Summary style for new Codex model requests. */
   reasoningSummary?: ReasoningSummary;
   /** Use Codex V2 Responses compaction for Harness compaction calls. */
@@ -769,6 +773,7 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   shareImagegenWithOtherModels: z<boolean, boolean, "volatile-defined">;
   imageGenerationModel: z<string, string, "volatile-defined">;
   imageGenerationService: z<"subscription" | "api-key", "subscription" | "api-key", "volatile-defined">;
+  imagegenOutput: z<"workspace" | "attachment", "workspace" | "attachment", "defined">;
   reasoningSummary: z<"auto" | "concise" | "detailed" | "none", "auto" | "concise" | "detailed" | "none", "volatile-defined">;
   useNativeCompaction: z<boolean, boolean, "volatile-defined">;
   fastModeDefault: z<boolean, boolean, "volatile-defined">;
@@ -790,6 +795,7 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   shareImagegenWithOtherModels: z<boolean, boolean, "volatile-defined">;
   imageGenerationModel: z<string, string, "volatile-defined">;
   imageGenerationService: z<"subscription" | "api-key", "subscription" | "api-key", "volatile-defined">;
+  imagegenOutput: z<"workspace" | "attachment", "workspace" | "attachment", "defined">;
   reasoningSummary: z<"auto" | "concise" | "detailed" | "none", "auto" | "concise" | "detailed" | "none", "volatile-defined">;
   useNativeCompaction: z<boolean, boolean, "volatile-defined">;
   fastModeDefault: z<boolean, boolean, "volatile-defined">;
@@ -797,4 +803,4 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   proxyUrl: z<string, string, "volatile-defined">;
 }>>, "plain">;
 declare function apply(ctx: Context, config: Config): void;
-export { Config, type ContextWindowPreferences, DEFAULT_CONTEXT_WINDOW_PREFERENCES, DEFAULT_FAST_MODE_PREFERENCES, DEFAULT_IMAGE_TOOL_PREFERENCES, DEFAULT_OPENAI_CODEX_IMAGE_MODEL, DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE, DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS, DEFAULT_OPENAI_CODEX_SEARCH_MODE, DEFAULT_OPENAI_CODEX_SEARCH_MODEL, DEFAULT_PROXY_PREFERENCES, DEFAULT_RESPONSE_API_PREFERENCES, DEFAULT_SEARCH_PREFERENCES, type FastModePreferences, FastModeRegistry, IMAGEGEN_TOOL_NAME, ImageToolPolicy, type ImageToolPreferences, OPENAI_CODEX_AUTH_FILENAME, OPENAI_CODEX_BASE_URL, OPENAI_CODEX_EXTERNAL_REFRESH_CODE, OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE, OPENAI_CODEX_FAST_MODE_MAX_SESSIONS, OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH, OPENAI_CODEX_FAST_MODE_PATH, OPENAI_CODEX_IMAGE_EDITS_URL, OPENAI_CODEX_IMAGE_GENERATIONS_URL, OPENAI_CODEX_IMAGE_MODEL, OPENAI_CODEX_IMAGE_MODELS, OPENAI_CODEX_PROVIDER, OPENAI_CODEX_REAUTH_REQUIRED_CODE, OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE, OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT, OPENAI_CODEX_SEARCH_PROVIDER, OPENAI_CODEX_SEARCH_URL, OPENAI_CODEX_USAGE_URL, type OpenAICodexAuthStatus, type OpenAICodexCredentialRefresh, type OpenAICodexCredentialRefreshResult, OpenAICodexCredentialStore, type OpenAICodexCredentialStoreOptions, type OpenAICodexCredits, type OpenAICodexDiagnosticOptions, type OpenAICodexDiagnosticReport, OpenAICodexExternalRefreshError, OpenAICodexImageClient, type OpenAICodexImageModel, type OpenAICodexIndividualLimit, type OpenAICodexProxyMode, OpenAICodexProxyTransport, type OpenAICodexRateLimit, type OpenAICodexRateLimitWindow, OpenAICodexReauthRequiredError, type OpenAICodexSearchContextSize, type OpenAICodexSearchMode, type OpenAICodexSearchPolicy, OpenAICodexSearchProvider, type OpenAICodexSearchProviderOptions, type OpenAICodexSearchRequestRecord, OpenAICodexService, type OpenAICodexServiceOptions, type OpenAICodexUsage, type ProxyPreferences, type ResponseApiPreferences, type SearchPreferences, WEB_RUN_TOOL_NAME, apply, assertNoOpenAICodexProviderConflict, diagnoseOpenAICodex, inject, installOpenAICodexSearchEvent, isFastModeSessionId, isOpenAICodexExternalRefreshError, isOpenAICodexImageModel, isOpenAICodexReauthRequiredError, loginOpenAICodex, logoutOpenAICodex, mapOpenAICodexSearchResponse, name, normalizeProxyUrl, openAICodexAuthPath, openAICodexAuthStatus, openAICodexConflictMessage, parseOpenAICodexUsage, readOpenAICodexRateLimits, refreshOpenAICodexCredential };
+export { Config, type ContextWindowPreferences, DEFAULT_CONTEXT_WINDOW_PREFERENCES, DEFAULT_FAST_MODE_PREFERENCES, DEFAULT_IMAGE_TOOL_PREFERENCES, DEFAULT_OPENAI_CODEX_IMAGE_MODEL, DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE, DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS, DEFAULT_OPENAI_CODEX_SEARCH_MODE, DEFAULT_OPENAI_CODEX_SEARCH_MODEL, DEFAULT_PROXY_PREFERENCES, DEFAULT_RESPONSE_API_PREFERENCES, DEFAULT_SEARCH_PREFERENCES, type FastModePreferences, FastModeRegistry, IMAGEGEN_OUTPUT_MODES, IMAGEGEN_TOOL_NAME, ImageToolPolicy, type ImageToolPreferences, type ImagegenOutput, OPENAI_CODEX_AUTH_FILENAME, OPENAI_CODEX_BASE_URL, OPENAI_CODEX_EXTERNAL_REFRESH_CODE, OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_READ_ONLY_MESSAGE, OPENAI_CODEX_EXTERNAL_REFRESH_SIGN_IN_UNAVAILABLE_MESSAGE, OPENAI_CODEX_FAST_MODE_MAX_SESSIONS, OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH, OPENAI_CODEX_FAST_MODE_PATH, OPENAI_CODEX_IMAGE_EDITS_URL, OPENAI_CODEX_IMAGE_GENERATIONS_URL, OPENAI_CODEX_IMAGE_MODEL, OPENAI_CODEX_IMAGE_MODELS, OPENAI_CODEX_PROVIDER, OPENAI_CODEX_REAUTH_REQUIRED_CODE, OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE, OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT, OPENAI_CODEX_SEARCH_PROVIDER, OPENAI_CODEX_SEARCH_URL, OPENAI_CODEX_USAGE_URL, type OpenAICodexAuthStatus, type OpenAICodexCredentialRefresh, type OpenAICodexCredentialRefreshResult, OpenAICodexCredentialStore, type OpenAICodexCredentialStoreOptions, type OpenAICodexCredits, type OpenAICodexDiagnosticOptions, type OpenAICodexDiagnosticReport, OpenAICodexExternalRefreshError, OpenAICodexImageClient, type OpenAICodexImageModel, type OpenAICodexIndividualLimit, type OpenAICodexProxyMode, OpenAICodexProxyTransport, type OpenAICodexRateLimit, type OpenAICodexRateLimitWindow, OpenAICodexReauthRequiredError, type OpenAICodexSearchContextSize, type OpenAICodexSearchMode, type OpenAICodexSearchPolicy, OpenAICodexSearchProvider, type OpenAICodexSearchProviderOptions, type OpenAICodexSearchRequestRecord, OpenAICodexService, type OpenAICodexServiceOptions, type OpenAICodexUsage, type ProxyPreferences, type ResponseApiPreferences, type SearchPreferences, WEB_RUN_TOOL_NAME, apply, assertNoOpenAICodexProviderConflict, diagnoseOpenAICodex, inject, installOpenAICodexSearchEvent, isFastModeSessionId, isOpenAICodexExternalRefreshError, isOpenAICodexImageModel, isOpenAICodexReauthRequiredError, loginOpenAICodex, logoutOpenAICodex, mapOpenAICodexSearchResponse, name, normalizeProxyUrl, openAICodexAuthPath, openAICodexAuthStatus, openAICodexConflictMessage, parseOpenAICodexUsage, readOpenAICodexRateLimits, refreshOpenAICodexCredential };

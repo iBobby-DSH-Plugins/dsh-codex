@@ -376,4 +376,105 @@ describe('imagegen', () => {
     expect(result.content.find(block => block.type === 'text')?.text).toContain('read-only mode')
     await expect(readFile(join(workspace, 'blocked.png'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
+
+  it('attachment mode keeps the image attachment and metadata without touching the workspace', async () => {
+    const ctx = await setup({ imagegenOutput: 'attachment' })
+    const fetchMock = vi.fn(async () => Response.json({
+      data: [{
+        b64_json: PNG_1X1.toString('base64'),
+        generation_id: 'gen-attachment',
+        image_metadata: { width: 1, height: 1 },
+      }],
+    }, { headers: { 'x-codex-imagegen-request-id': 'req-attachment' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
+    const waterfall = vi.spyOn(ctx, 'waterfall')
+
+    const result = await generate(ctx, { prompt: 'A tiny pixel', output_path: 'ignored/pixel.png' })
+
+    expect(result.isError).toBe(false)
+    expect(result).toMatchObject({
+      meta: {
+        sourceMediaType: 'image/png',
+        requestId: 'req-attachment',
+        generationId: 'gen-attachment',
+        imageMetadata: { width: 1, height: 1 },
+      },
+    })
+    expect(result.content.some(block => block.type === 'image')).toBe(true)
+    const text = result.content.find(block => block.type === 'text')?.text ?? ''
+    expect(text).not.toContain('<output_path')
+    expect(text).not.toContain('<output_error')
+    const value = (result as unknown as { value?: Record<string, unknown> }).value
+    expect(value).toMatchObject({
+      prompt: 'A tiny pixel',
+      sourceMediaType: 'image/png',
+      image: expect.objectContaining({ attachmentId: expect.any(String) }),
+    })
+    expect(value).not.toHaveProperty('file')
+    expect(value).not.toHaveProperty('writeError')
+    expect(resolve).not.toHaveBeenCalled()
+    expect(waterfall.mock.calls.some(call => call[0] === 'fs/write-intent')).toBe(false)
+    await expect(readFile(join(workspace, 'ignored', 'pixel.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('attachment mode allows a text-only model while default workspace mode still rejects it', async () => {
+    const attachmentCtx = await setup({ imagegenOutput: 'attachment' })
+    vi.stubGlobal('fetch', successfulFetch())
+    vi.spyOn(attachmentCtx.llm, 'resolveModelInfo').mockResolvedValue({ inputModalities: ['text'] } as never)
+    const attachment = await generate(
+      attachmentCtx,
+      { prompt: 'A tiny pixel' },
+      [],
+      'text-only-model',
+      OpenAICodex.OPENAI_CODEX_PROVIDER,
+    )
+    expect(attachment.isError).toBe(false)
+    expect(attachment.content.some(block => block.type === 'image')).toBe(true)
+
+    await attachmentCtx.fiber.dispose()
+    context = undefined
+    const workspaceCtx = await setup()
+    const fetchMock = successfulFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(workspaceCtx.llm, 'resolveModelInfo').mockResolvedValue({ inputModalities: ['text'] } as never)
+    const workspace = await generate(
+      workspaceCtx,
+      { prompt: 'A tiny pixel' },
+      [],
+      'text-only-model',
+      OpenAICodex.OPENAI_CODEX_PROVIDER,
+    )
+    expect(workspace.isError).toBe(true)
+    expect(workspace.content.find(block => block.type === 'text')?.text).toContain('does not declare image input')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('attachment mode defers image context for vision models but not text-only models', async () => {
+    const ctx = await setup({ imagegenOutput: 'attachment' })
+    vi.stubGlobal('fetch', successfulFetch())
+    const tool = ctx.tools.get(OpenAICodex.IMAGEGEN_TOOL_NAME)
+    if (tool === undefined) throw new Error('imagegen definition was not registered')
+    const resolveModelInfo = vi.spyOn(ctx.llm, 'resolveModelInfo')
+    const run = async (model: string) => {
+      const deferContext = vi.fn()
+      const execution = {
+        signal,
+        parent: {},
+        agent: agent([], model, OpenAICodex.OPENAI_CODEX_PROVIDER) as never,
+        deferContext,
+        concludeTurn() {},
+      } as unknown as Parameters<typeof tool.execute>[1]
+      const value = await tool.execute({ prompt: 'A tiny pixel' }, execution) as Record<string, unknown>
+      return { deferContext, value }
+    }
+
+    const vision = await run('gpt-5.6-sol')
+    expect(vision.deferContext).toHaveBeenCalledOnce()
+    expect(vision.value).not.toHaveProperty('file')
+    resolveModelInfo.mockResolvedValue({ inputModalities: ['text'] } as never)
+    const textOnly = await run('text-only-model')
+    expect(textOnly.deferContext).not.toHaveBeenCalled()
+    expect(textOnly.value).not.toHaveProperty('file')
+  })
 })

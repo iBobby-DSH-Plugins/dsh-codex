@@ -16,12 +16,21 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installWebRunPolicy } from '../src/web-run-policy.ts'
+import {
+  OPENAI_CODEX_EXTERNAL_REFRESH_CODE,
+  OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE,
+  OpenAICodexExternalRefreshError,
+} from '../src/store.ts'
 
 const signal = new AbortController().signal
 let root: Context | undefined
 afterEach(async () => { await root?.fiber.dispose(); root = undefined })
 
-async function fixture(mountImmediately = true, searchPolicy?: 'external') {
+async function fixture(
+  mountImmediately = true,
+  searchPolicy?: 'external',
+  localReady?: (signal: AbortSignal) => Promise<boolean>,
+) {
   const ctx = new Context()
   root = ctx
   await ctx.plugin(SystemPrompt)
@@ -71,6 +80,7 @@ async function fixture(mountImmediately = true, searchPolicy?: 'external') {
     enabled: () => enabled,
     ready,
     ...(searchPolicy === undefined ? {} : { searchPolicy }),
+    ...(localReady === undefined ? {} : { localReady }),
     createTool: fail => defineTool({
       name: 'web_run',
       description: 'Codex search',
@@ -284,5 +294,38 @@ describe('Codex web_run tool admission', () => {
     await app.refresh()
     expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_search'])
     expect(restrict).not.toHaveBeenCalled()
+  })
+
+  it('executes external web_run from current local credentials after late sign-in and rejects expiry', async () => {
+    let credentialReady = false
+    const app = await fixture(true, 'external', async () => credentialReady)
+    const agent = app.first
+    app.enable(true)
+    app.authenticate(false)
+    await app.refresh()
+    expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_search'])
+
+    const definition = app.ctx.tools.get('web_run')
+    if (definition === undefined) throw new Error('web_run definition was not registered')
+    const recovered = vi.fn(async () => 'recovered')
+    app.onSearch(recovered)
+    credentialReady = true
+    agent.session.append('turn/start', { turn: 1 })
+    expect(names(await app.step(), agent)).toEqual(['web_fetch', 'web_search'])
+    const execution = {
+      agent,
+      signal: new AbortController().signal,
+      deferContext() {},
+      concludeTurn() {},
+    } as unknown as Parameters<typeof definition.execute>[1]
+    await expect(definition.execute({}, execution)).resolves.toBe('recovered')
+    expect(recovered).toHaveBeenCalledOnce()
+
+    credentialReady = false
+    const error = await definition.execute({}, execution).catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(OpenAICodexExternalRefreshError)
+    expect((error as Error).message).toBe(OPENAI_CODEX_EXTERNAL_REFRESH_MESSAGE)
+    expect((error as OpenAICodexExternalRefreshError).reason).toBe(OPENAI_CODEX_EXTERNAL_REFRESH_CODE)
+    expect(recovered).toHaveBeenCalledOnce()
   })
 })

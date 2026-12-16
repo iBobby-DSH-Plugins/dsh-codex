@@ -17,6 +17,8 @@ export const DEFAULT_OPENAI_CODEX_IMAGE_MODEL: OpenAICodexImageModel =
 
 export const IMAGE_GENERATION_SERVICES = ["subscription", "api-key"] as const;
 export type ImageGenerationService = (typeof IMAGE_GENERATION_SERVICES)[number];
+export const IMAGEGEN_OUTPUT_MODES = ["workspace", "attachment"] as const;
+export type ImagegenOutput = (typeof IMAGEGEN_OUTPUT_MODES)[number];
 export const IMAGE_MODEL_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
 export function isOpenAICodexImageModel(

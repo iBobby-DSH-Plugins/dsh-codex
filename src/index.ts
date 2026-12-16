@@ -101,9 +101,10 @@ import type { OpenAICodexProxyMode } from "./proxy.ts";
 import {
   DEFAULT_OPENAI_CODEX_IMAGE_MODEL,
   IMAGE_GENERATION_SERVICES,
+  IMAGEGEN_OUTPUT_MODES,
   IMAGE_MODEL_SLUG_PATTERN,
 } from "./image-model.ts";
-import type { ImageGenerationService } from "./image-model.ts";
+import type { ImageGenerationService, ImagegenOutput } from "./image-model.ts";
 
 export { OpenAICodexService } from "./service.ts";
 export type { OpenAICodexServiceOptions } from "./service.ts";
@@ -115,10 +116,11 @@ export {
 export type { OpenAICodexProxyMode, ProxyPreferences } from "./proxy.ts";
 export {
   DEFAULT_OPENAI_CODEX_IMAGE_MODEL,
+  IMAGEGEN_OUTPUT_MODES,
   OPENAI_CODEX_IMAGE_MODELS,
   isOpenAICodexImageModel,
 } from "./image-model.ts";
-export type { OpenAICodexImageModel } from "./image-model.ts";
+export type { ImagegenOutput, OpenAICodexImageModel } from "./image-model.ts";
 
 export {
   assertNoOpenAICodexProviderConflict,
@@ -214,6 +216,8 @@ export interface Config {
   /** GPT Image backend used by imagegen. */
   imageGenerationModel?: string;
   imageGenerationService?: ImageGenerationService;
+  /** Workspace file output (default) or attachment-only delivery for imagegen. */
+  imagegenOutput?: ImagegenOutput;
   /** Summary style for new Codex model requests. */
   reasoningSummary?: ReasoningSummary;
   /** Use Codex V2 Responses compaction for Harness compaction calls. */
@@ -259,6 +263,7 @@ export const Config = z.object({
   shareImagegenWithOtherModels: z.boolean().default(true).volatile(),
   imageGenerationModel: z.string().pattern(IMAGE_MODEL_SLUG_PATTERN).default(DEFAULT_OPENAI_CODEX_IMAGE_MODEL).volatile(),
   imageGenerationService: z.union(IMAGE_GENERATION_SERVICES).default("subscription").volatile(),
+  imagegenOutput: z.union(IMAGEGEN_OUTPUT_MODES).default("workspace"),
   reasoningSummary: z.union(REASONING_SUMMARIES).default(DEFAULT_REASONING_SUMMARY).volatile(),
   useNativeCompaction: z.boolean().default(false).volatile(),
   fastModeDefault: z.boolean().default(false).volatile(),
@@ -297,6 +302,17 @@ export function apply(ctx: Context, config: Config): void {
     config.credentialFile,
     config.credentialRefresh === "external" ? { credentialRefresh: "external" } : {},
   );
+  const localSearchCredentialReady = async (signal?: AbortSignal): Promise<boolean> => {
+    signal?.throwIfAborted();
+    try {
+      const credential = await credentials.read(OPENAI_CODEX_PROVIDER);
+      signal?.throwIfAborted();
+      return credential?.type === "oauth" && credential.expires > Date.now();
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return false;
+    }
+  };
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init), credentials);
   let refreshMedia: (() => void) | undefined;
   let refreshSearch: (() => void) | undefined;
@@ -432,6 +448,7 @@ export function apply(ctx: Context, config: Config): void {
     const refresh = installWebRunPolicy(toolCtx, {
       enabled: () => service.searchPreferences().useCodexSearch,
       ready: searchReadiness.check,
+      localReady: localSearchCredentialReady,
       ...(config.searchPolicy === "external" ? { searchPolicy: "external" as const } : {}),
       createTool: onRequestError => webRunTool({
         credentials,
@@ -474,7 +491,7 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.inject(["tools", "fs", "attachments"], (toolCtx) => {
     toolCtx.tools.register(
-      imagegenTool(toolCtx, credentials, imageTools, service.proxy.fetch)
+      imagegenTool(toolCtx, credentials, imageTools, service.proxy.fetch, config.imagegenOutput ?? "workspace")
     );
   });
 }

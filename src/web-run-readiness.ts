@@ -50,6 +50,9 @@ export class WebRunReadiness {
     signal.throwIfAborted()
     const current = await this.readAccount()
     signal.throwIfAborted()
+    if (this.credentials.credentialRefresh === 'external') {
+      return current !== undefined && current.expires > Date.now()
+    }
     if (current === undefined) {
       this.reset()
       return false
@@ -71,6 +74,7 @@ export class WebRunReadiness {
 
   /** Expire the current verification when the account changes or search rejects its credential. */
   reset(): void {
+    if (this.credentials.credentialRefresh === 'external') return
     this.pending?.controller.abort()
     this.pending = undefined
     this.cached = undefined

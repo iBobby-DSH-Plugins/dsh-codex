@@ -16,10 +16,10 @@ import type { OpenAICodexCredentialStore } from './store.ts'
 import { OPENAI_CODEX_PROVIDER, openAICodexProviderCredentialStore } from './store.ts'
 import { OPENAI_CODEX_BASE_URL } from './search.ts'
 import { writeWorkspaceBytes } from './binary-fs.ts'
-import { assertImageCapable } from './image-capability.ts'
+import { assertImageCapable, modelSupportsImageInput } from './image-capability.ts'
 import type { ImageToolPolicy } from './tool-policy.ts'
 import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL, isImageModelSlug } from './image-model.ts'
-import type { ImageGenerationService } from './image-model.ts'
+import type { ImageGenerationService, ImagegenOutput } from './image-model.ts'
 import { OPENAI_CODEX_MESSAGE_SOURCE } from './message-source.ts'
 
 /** Stable Codex-compatible tool name. */
@@ -399,6 +399,7 @@ export function imagegenTool(
   credentials: OpenAICodexCredentialStore,
   policy: ImageToolPolicy,
   requestFetch: typeof globalThis.fetch = globalThis.fetch,
+  imagegenOutput: ImagegenOutput = 'workspace',
 ): ToolDefinition {
   const client = new OpenAICodexImageClient(credentials, requestFetch)
   return defineTool({
@@ -470,11 +471,16 @@ export function imagegenTool(
         ...imageMetadata === undefined ? {} : { imageMetadata },
       }),
     },
-    isConcurrencySafe: args => args.output_path === undefined,
+    isConcurrencySafe: args => imagegenOutput === 'attachment' || args.output_path === undefined,
     async execute(rawArgs, exec) {
       const args = parseArgs(rawArgs)
       policy.assertAllowed(exec, 'imagegen')
-      await assertImageCapable(ctx, exec, 'generate an image')
+      let imageCapable = false
+      if (imagegenOutput === 'attachment') {
+        if (exec.parent !== undefined) imageCapable = await modelSupportsImageInput(ctx, exec)
+      } else {
+        await assertImageCapable(ctx, exec, 'generate an image')
+      }
       const images = args.referenced_image_paths !== undefined
         ? await workspaceImages(ctx, exec, args.referenced_image_paths)
         : args.num_last_images_to_include !== undefined
@@ -502,20 +508,22 @@ export function imagegenTool(
         sourceMediaType,
         ...metadata,
       }
-      const outputPath = args.output_path ?? defaultOutputPath(format)
-      try {
-        const cwd = exec.agent?.session.header.cwd
-        const target = await ctx.fs.resolve(outputPath, { ...cwd === undefined ? {} : { cwd }, signal: exec.signal })
-        const intent = await ctx.waterfall('fs/write-intent', target, exec, () => undefined)
-        const outcome = await writeWorkspaceBytes(ctx, exec, target, data, intent)
-        ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, exec)
-        value.file = { path: target.displayPath, operation: outcome.operation }
-      } catch (error: unknown) {
-        throwIfAborted(exec.signal)
-        const detail = (error instanceof Error ? error.message : String(error)).slice(0, 1000)
-        value.writeError = `generated image was not written to ${JSON.stringify(outputPath)}: ${detail}`
+      if (imagegenOutput === 'workspace') {
+        const outputPath = args.output_path ?? defaultOutputPath(format)
+        try {
+          const cwd = exec.agent?.session.header.cwd
+          const target = await ctx.fs.resolve(outputPath, { ...cwd === undefined ? {} : { cwd }, signal: exec.signal })
+          const intent = await ctx.waterfall('fs/write-intent', target, exec, () => undefined)
+          const outcome = await writeWorkspaceBytes(ctx, exec, target, data, intent)
+          ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, exec)
+          value.file = { path: target.displayPath, operation: outcome.operation }
+        } catch (error: unknown) {
+          throwIfAborted(exec.signal)
+          const detail = (error instanceof Error ? error.message : String(error)).slice(0, 1000)
+          value.writeError = `generated image was not written to ${JSON.stringify(outputPath)}: ${detail}`
+        }
       }
-      if (exec.parent !== undefined) {
+      if (exec.parent !== undefined && (imagegenOutput === 'workspace' || imageCapable)) {
         exec.deferContext(createUserMessage({
           content: contentOf(value),
           source: OPENAI_CODEX_MESSAGE_SOURCE,

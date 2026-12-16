@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,6 +33,39 @@ function usageResponse(status = 200): Response {
 }
 
 describe('Codex search account readiness', () => {
+  it('uses only local expiry in external credential mode without usage requests or caching', async () => {
+    const filename = join(directory, 'auth.json')
+    const writeCredential = (expires: number) => writeFile(filename, JSON.stringify({
+      version: 1,
+      credential: { type: 'oauth', access: 'external-access', expires, accountId: 'account-1' },
+    }), { mode: 0o600 })
+    await writeCredential(Date.now() + 3_600_000)
+    const external = new OpenAICodexCredentialStore(filename, { credentialRefresh: 'external' })
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const readiness = new WebRunReadiness(external, fetch)
+    const signal = new AbortController().signal
+
+    await expect(readiness.check(signal)).resolves.toBe(true)
+    readiness.reset()
+    await expect(readiness.check(signal)).resolves.toBe(true)
+    await writeCredential(Date.now() - 1_000)
+    await expect(readiness.check(signal)).resolves.toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('reports missing external credentials without making a usage request', async () => {
+    const external = new OpenAICodexCredentialStore(join(directory, 'missing.json'), { credentialRefresh: 'external' })
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const readiness = new WebRunReadiness(external, fetch)
+    const signal = new AbortController().signal
+
+    await expect(readiness.check(signal)).resolves.toBe(false)
+    readiness.reset()
+    await expect(readiness.check(signal)).resolves.toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(readFile(join(directory, 'missing.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('skips remote verification while signed out', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
     const readiness = new WebRunReadiness(credentials, fetch)

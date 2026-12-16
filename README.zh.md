@@ -130,6 +130,8 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 任何支持视觉输入的当前对话模型都可以使用 `imagegen`。当前模型只需编写普通提示词，并在 `referenced_image_paths` 与 `num_last_images_to_include` 中选择一种参考图来源；插件从 `ctx.fs` 或附件存储读取字节，再发送给配置的 GPT Image 后端。模型不会输出 base64。可以用 `transparent_background: true` 请求透明背景，或用 `gif` 请求循环动画。`gif.frame_count` 支持 2–16 帧，`gif.frame_duration_ms` 支持 20–2000 毫秒。结果会保留后端提供的请求 ID、生成 ID 和图片元数据。原图写入 `output_path`，省略时在工作区生成唯一的 `.png` 或 `.gif` 文件。DSH 会为 GIF 保存静态附件预览。本地保存能力包含在本插件中；当工作区由 `dsh-remote-ssh` 管理时，远程插件负责 AHP 写入路径。
 
+设置 `imagegenOutput: attachment` 后，非图片输入模型也可以使用 `imagegen`，且不写工作区。该模式跳过视觉模态要求，但 `shareImagegenWithOtherModels` 与 provider 访问检查保持不变。生成的 PNG 或 GIF 仍通过 Harness 附件保存，并在结果中返回图片引用、请求 ID、生成 ID 和图片元数据；结果不含 `file` 或 `writeError`，不调用 `ctx.fs.resolve` 或 `fs/write-intent` waterfall，工作区保持未修改。当前模型支持视觉输入时仍会 defer 图片 user message，纯文本模型则不 defer。默认 `imagegenOutput: workspace` 保持原有写文件行为。
+
 设置页可选择 GPT Image 2（默认）、GPT Image 2.5 Sunburst 或 Flare、GPT Image 2.6 Sunburst 或 Flare，也可以输入自定义模型 slug。生成和编辑默认使用 ChatGPT 订阅。切换到 **API Key** 后会调用 OpenAI Images API，密钥与 OAuth 凭据存放在同一个文件里，设置页只显示掩码。**允许其他模型使用生图** 默认开启。关闭后，只有 Codex 视觉模型可以使用 `imagegen`。
 
 对符合条件的 Codex GPT 会话，Web 输入框还会显示仅对当前会话生效的 Fast Mode 开关。开启后，远端模型目录支持 Fast 的模型会收到 `service_tier: "priority"` 和对应的路由提示。旁边的额度条显示每周额度和重置时间。Responses 的 HTTP 响应头或 WebSocket 事件返回新额度时，界面会即时刷新。设置页另有默认关闭的 **默认强制开启 1.5 倍速** 开关，开启后会为支持 Fast 的模型统一请求该档位，额度消耗更快。
@@ -141,6 +143,8 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 `web_run` 支持网页、论文和图片搜索、打开网页、点链接、查找文本、PDF 页面截图，以及金融、天气、体育和时间查询。可以批量发起操作并复用结果引用 ID。如果旧配置显式把 `web.searchProvider` 固定为 `openai-codex`，请清除该覆盖，使关闭开关时沿用 DSH 的原生搜索配置。
 
 若由 host 插件按 agent 决定搜索工具并处理失败回退，请设置 `searchPolicy: external`。此模式下，Codex 搜索已开启且账号验证通过时插件仍会发布 `web_run`，但不会调用 `agent.ctx.tools.restrict`，请求失败后也不会隐藏 `web_run`，包装后的工具不再抛出内置的“本轮不可用”错误。请求错误通知和凭据缺失时的 readiness.reset() 仍然保留。host 可调用 `ctx.openAICodex.searchEnabled()` 与 `ctx.openAICodex.searchReady(signal?)`。省略 `searchPolicy` 时，原有的工具替换和同轮 `web_fetch` 回退行为完全不变。
+
+设置 `credentialRefresh: external` 后，搜索 readiness 只按本地凭据有效期判定，不向 ChatGPT usage 端点发送请求；`reset()` 为空操作。设置 `searchPolicy: external` 后，执行 `web_run` 会直接检查当前本地凭据，而不依赖缓存的 agent mode，因此 agent 创建后才出现的凭据文件在下一轮即可使用；凭据缺失或过期时抛出 external-refresh 错误且不刷新。注册表发布仍只在原有的 `turn/start`、`step/end`、`turn/end`、`agent/status` 和 `agent/created` 边界发生。
 
 在 profile patch 中配置 `llm-openai-codex`：
 
