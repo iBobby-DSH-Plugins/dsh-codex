@@ -10,6 +10,10 @@ import { MEDIA_LIMIT, inspectMedia, originalAudio, planWindow, renderWindow, typ
 import { MediaLibrary } from './media-library.ts'
 import { isAstraMediaRoute } from './model-catalog.ts'
 
+declare const __PROMPT_MEDIA_GET_METADATA__: string
+declare const __PROMPT_MEDIA_VIDEO_VIEW__: string
+declare const __PROMPT_MEDIA_AUDIO_UNDERSTANDING__: string
+
 type SourceArgs = { path?: string; recent_file?: number }
 const fileArgs = {
   path: { type: 'string', description: 'A user-selected local recording readable from this workspace. No URLs.' },
@@ -79,7 +83,7 @@ export function installMedia(ctx: Context, enabled: () => boolean, library = new
 
   const tools = [
     defineTool({
-      name: 'get_metadata', description: 'Inspect a selected local recording once. Returns its source_ref, duration (seconds), dimensions, fps and tracks. Choose path or recent_file.',
+      name: 'get_metadata', description: __PROMPT_MEDIA_GET_METADATA__,
       parameters: fileArgs, timeoutMs: 90000,
       output: { schema: { type: 'object', additionalProperties: true, properties: {
         source_ref: { type: 'string', required: true }, duration: { type: 'number', required: true },
@@ -89,7 +93,7 @@ export function installMedia(ctx: Context, enabled: () => boolean, library = new
     }),
     defineTool({
       name: 'video_view',
-      description: 'Return timestamped frames and/or native audio to the main model. Use get_metadata first. In PTC print the whole result including media_ref. Do not use for offline-only work.',
+      description: __PROMPT_MEDIA_VIDEO_VIEW__,
       parameters: {
         source_ref: { type: 'string', required: true, description: 'Session reference from get_metadata.' },
         ...windowArgs,
@@ -106,7 +110,7 @@ export function installMedia(ctx: Context, enabled: () => boolean, library = new
     }),
     defineTool({
       name: 'audio_understanding',
-      description: 'Return native audio directly to the main model. Choose one source. In PTC print the full result. Never use for offline-only work.',
+      description: __PROMPT_MEDIA_AUDIO_UNDERSTANDING__,
       parameters: { ...fileArgs, ...windowArgs, source_ref: { type: 'string', description: 'Reuse a known audio or video source.' } },
       timeoutMs: 180000,
       output: { schema: { type: 'json' }, render: (_, result) => [{ type: 'text', text: JSON.stringify(result) }] },

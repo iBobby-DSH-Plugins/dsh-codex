@@ -233,6 +233,8 @@ pnpm run check
 
 The check performs strict Host and browser TypeScript checking, focused tests, and both runtime bundles.
 
+Long static prompts are editable Markdown in `prompts/*.md`, wrapped at 80 columns. Edit them there and run `pnpm prompts:format`; `pnpm build` and Vitest use the same `promptDefines()` output. A trailing `\` preserves an intentional single line break when the build removes soft wraps.
+
 ## License
 
 Apache-2.0

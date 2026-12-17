@@ -22,6 +22,8 @@ import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL, isImageModelSlug } from './image-mode
 import type { ImageGenerationService, ImagegenOutput } from './image-model.ts'
 import { OPENAI_CODEX_MESSAGE_SOURCE } from './message-source.ts'
 
+declare const __PROMPT_IMAGEGEN_TOOL__: string
+
 /** Stable Codex-compatible tool name. */
 export const IMAGEGEN_TOOL_NAME = 'imagegen'
 /** Image model selected by the official Codex image extension. */
@@ -404,7 +406,7 @@ export function imagegenTool(
   const client = new OpenAICodexImageClient(credentials, requestFetch)
   return defineTool({
     name: IMAGEGEN_TOOL_NAME,
-    description: 'Generate or edit an image with the GPT Image backend selected in OpenAI Codex settings. Omit both reference fields for a new image. Use referenced_image_paths for workspace files, or num_last_images_to_include for attached, viewed, or previously generated conversation images. Never provide both. Multiple images keep chronological/path-array order; identify them as Image 1, Image 2, and so on in the prompt. Use gif only when the user asks for an animation. The original PNG or GIF is written to the active workspace when allowed. The attachment for a GIF can be a static preview.',
+    description: __PROMPT_IMAGEGEN_TOOL__,
     parameters: {
       prompt: { type: 'string', required: true, description: 'Complete generation or edit instruction. For multiple references, name each input by its Image N order.' },
       referenced_image_paths: { type: 'array', items: { type: 'string' }, description: 'Up to five local or active-workspace image paths, in Image 1..N order.' },

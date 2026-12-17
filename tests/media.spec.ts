@@ -20,6 +20,7 @@ import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { expect, it } from 'vitest'
 import { inspectMedia, planWindow, renderWindow } from '../src/media-input.ts'
 import { installMediaSkills } from '../src/media-skills.ts'
+import { compiledPrompt } from './prompt-fixtures.ts'
 
 /** The services `installMediaSkills` runs with: the skill registry plus the agent registry it follows. */
 async function skillHost() {
@@ -39,7 +40,7 @@ it('shares imagegen globally and keeps the audio and video skills out of the glo
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['imagegen'])
     const imagegen = await ctx.skills.get('imagegen')
     expect(imagegen?.provider).toBe('dsh-codex')
-    expect(imagegen?.content).toContain('imagegen')
+    expect(imagegen?.content).toBe(compiledPrompt('__PROMPT_SKILL_IMAGEGEN__'))
     expect(imagegen?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
     expect(await ctx.skills.get('audio-understanding')).toBeUndefined()
     expect(await ctx.skills.get('video-understanding')).toBeUndefined()
@@ -72,7 +73,10 @@ it('offers the audio and video skills only while the agent is on the live Astra 
     for (const name of ['audio-understanding', 'video-understanding']) {
       const skill = await ctx.skills.get(name, { scope: agent })
       expect(skill?.provider).toBe('dsh-codex')
-      expect(skill?.content).toContain(name === 'video-understanding' ? 'video_view' : 'audio_understanding')
+      const common = compiledPrompt('__PROMPT_MEDIA_UNDERSTANDING__')
+      const detail = compiledPrompt(name === 'video-understanding'
+        ? '__PROMPT_MEDIA_UNDERSTANDING_VIDEO__' : '__PROMPT_MEDIA_UNDERSTANDING_AUDIO__')
+      expect(skill?.content).toBe(common.replace('{{DETAIL}}', detail))
       expect(skill?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
     }
     for (const other of [{ provider: 'other', model: route.model }, { provider: route.provider, model: 'gpt-6.3-sol' }]) {
@@ -174,6 +178,11 @@ it('limits media tools to live capable Codex routes, including model and account
     const names = async () => (await ToolStep.capture(ctx.tools, agent)).declarations.map(tool => tool.name)
     expect(loads).toBe(1)
     expect(await names()).toEqual(['get_metadata', 'video_view', 'audio_understanding'])
+    expect((await ToolStep.capture(ctx.tools, agent)).declarations.map(tool => [tool.name, tool.description])).toEqual([
+      ['get_metadata', compiledPrompt('__PROMPT_MEDIA_GET_METADATA__')],
+      ['video_view', compiledPrompt('__PROMPT_MEDIA_VIDEO_VIEW__')],
+      ['audio_understanding', compiledPrompt('__PROMPT_MEDIA_AUDIO_UNDERSTANDING__')],
+    ])
     route.provider = 'other'
     session.append('model/selection', { ...route })
     expect(await names()).toEqual([])

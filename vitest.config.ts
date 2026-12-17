@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { promptDefines } from './scripts/prompt-markdown.mjs'
 
 const packageVersion = (JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
@@ -8,6 +9,7 @@ const packageVersion = (JSON.parse(
 
 export default defineConfig({
   define: {
+    ...promptDefines(),
     __CODEX_CONNECT_VERSION__: JSON.stringify(packageVersion),
   },
   test: {

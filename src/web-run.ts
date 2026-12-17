@@ -8,6 +8,8 @@ import type { OpenAICodexSearchProviderOptions } from './search.ts'
 import { validateWebRunCommands, WEB_RUN_PARAMETERS } from './web-run-commands.ts'
 import type { WebRunCommands } from './web-run-commands.ts'
 
+declare const __PROMPT_WEB_RUN_TOOL__: string
+
 export const WEB_RUN_TOOL_NAME = 'web_run'
 
 const SEARCH_REQUEST_TIMEOUT_MS = 55_000
@@ -131,7 +133,7 @@ export function webRunTool(options: WebRunToolOptions): ToolDefinition {
   const client = new OpenAICodexSearchClient(options)
   return defineTool({
     name: WEB_RUN_TOOL_NAME,
-    description: 'Access the internet via Codex. Search the web, scientific literature or images, open pages or numbered links, find text, capture PDF pages, and look up finance, weather, sports or time information. Batch independent operations in one call. Reuse returned reference IDs with open, click, find or screenshot. Set response_length to medium or long for four web queries.',
+    description: __PROMPT_WEB_RUN_TOOL__,
     parameters: WEB_RUN_PARAMETERS,
     timeoutMs: 60_000,
     isConcurrencySafe: () => true,

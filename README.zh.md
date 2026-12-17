@@ -233,6 +233,8 @@ pnpm run check
 
 该检查会执行严格的 Host 与浏览器 TypeScript 检查、聚焦测试以及两个运行时 bundle 的构建。
 
+长静态提示词保存在 `prompts/*.md`，按 80 列折行编辑。修改后执行 `pnpm prompts:format`；`pnpm build` 与 Vitest 使用同一份 `promptDefines()` 输出。需要一个保留的单个换行时，在行末加 `\`；构建会去掉软换行。
+
 ## 许可证
 
 Apache-2.0
