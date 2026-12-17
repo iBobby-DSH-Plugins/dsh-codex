@@ -5,6 +5,11 @@ import type { OpenAICodexRemoteCatalogOptions } from "./model-catalog-remote.ts"
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 
 export const ASTRA_MEDIA_MODEL = "gpt-6.3-astra";
+
+/** Whether a live model route addresses the one Codex model that accepts native audio and video. */
+export function isAstraMediaRoute(route: { readonly provider: string; readonly model: string } | undefined): boolean {
+  return route?.provider === OPENAI_CODEX_PROVIDER && route.model === ASTRA_MEDIA_MODEL;
+}
 const EMPTY_MODELS: readonly OpenAICodexModel[] = [];
 const REMOTE_CATALOG_TTL_MS = 5 * 60_000;
 const REMOTE_CATALOG_RETRY_MS = 60_000;

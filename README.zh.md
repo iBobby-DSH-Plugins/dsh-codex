@@ -108,7 +108,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 ## 音频与视频
 
-选择 `openai-codex` 下的 GPT-6.3 Astra，上传文件或提供可读路径，然后要求转写、梳理时间线或分析指定片段。插件注册 `audio-understanding`、`video-understanding` 和 `imagegen` 三项运行时技能。前两项对应的工具要求当前账号目录为该型号同时声明音频和图片输入。
+选择 `openai-codex` 下的 GPT-6.3 Astra，上传文件或提供可读路径，然后要求转写、梳理时间线或分析指定片段。插件注册 `audio-understanding`、`video-understanding` 和 `imagegen` 三项运行时技能。`imagegen` 与其工具一样对所有模型可见。音频和视频两项技能及其工具只在会话当前模型为 `openai-codex` 下的 GPT-6.3 Astra、且账号目录为该型号同时声明音频和图片输入时出现；其他 Codex 模型和 DSH 内置模型的技能目录里看不到它们，按名称调用 `skill` 也会失败。
 
 用 `get_metadata` 指定工作区文件 `path` 或会话附件 `recent_file`（1 为最新的用户文件），获得本会话可复用的 `source_ref`。元数据在本机读取。`video_view` 可以指定时间范围、帧率、短边像素上限或精确宽高。比如要看录屏第 42 秒的细节，可以指定 `start: 42, end: 42.2, fps: 1, resolution: 1080`。用 `modalities` 选择画面 `["frames"]`、音轨 `["audio"]`、两者或只查元数据 `[]`。语音识别也可以直接用 `audio_understanding`，支持文件、附件、来源引用和时间范围。
 

@@ -6,10 +6,9 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
-import { OPENAI_CODEX_PROVIDER } from './store.ts'
 import { MEDIA_LIMIT, inspectMedia, originalAudio, planWindow, renderWindow, type View } from './media-input.ts'
 import { MediaLibrary } from './media-library.ts'
-import { ASTRA_MEDIA_MODEL as MODEL } from './model-catalog.ts'
+import { isAstraMediaRoute } from './model-catalog.ts'
 
 type SourceArgs = { path?: string; recent_file?: number }
 const fileArgs = {
@@ -27,7 +26,7 @@ export function installMedia(ctx: Context, enabled: () => boolean, library = new
   const registry = new AgentToolRegistry()
   const routeFor = (agent: Agent) => {
     const route = agent.model.current()
-    return route?.provider === OPENAI_CODEX_PROVIDER && route.model === MODEL && enabled() ? route : undefined
+    return enabled() && isAstraMediaRoute(route) ? route : undefined
   }
   function owner(exec: ToolExecution) {
     if (!exec.agent || !routeFor(exec.agent)) throw new Error('Select GPT-6.3 Astra on the Codex route.')
@@ -125,7 +124,7 @@ export function installMedia(ctx: Context, enabled: () => boolean, library = new
   // ToolStep is captured before adapter.prepareCall. A cold headless session has no model picker.
   ctx.on('agent/created', async ({ agent, signal }) => {
     const route = agent.model.current()
-    if (route?.provider === OPENAI_CODEX_PROVIDER && route.model === MODEL && !enabled()) {
+    if (isAstraMediaRoute(route) && !enabled()) {
       await loadCatalog?.()
       signal?.throwIfAborted()
     }

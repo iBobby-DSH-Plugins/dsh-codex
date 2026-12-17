@@ -21,21 +21,79 @@ import { expect, it } from 'vitest'
 import { inspectMedia, planWindow, renderWindow } from '../src/media-input.ts'
 import { installMediaSkills } from '../src/media-skills.ts'
 
-it('loads all three packaged media skills and removes them on dispose', async () => {
+/** The services `installMediaSkills` runs with: the skill registry plus the agent registry it follows. */
+async function skillHost() {
   const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(SkillRegistry)
+  return ctx
+}
+
+it('shares imagegen globally and keeps the audio and video skills out of the global catalog', async () => {
+  const ctx = await skillHost()
   try {
-    await ctx.plugin(SkillRegistry)
-    const scope = await ctx.plugin(Object.assign(installMediaSkills, { inject: ['skills'] }))
-    const skills = await ctx.skills.list()
-    expect(skills.map(s => s.name).sort()).toEqual(['audio-understanding', 'imagegen', 'video-understanding'])
-    for (const skill of skills) {
-      const definition = await ctx.skills.get(skill.name)
-      expect(definition?.provider).toBe('dsh-codex')
-      expect(definition?.content).toContain(skill.name === 'video-understanding' ? 'video_view' : skill.name.replaceAll('-', '_'))
-      expect(definition?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
-    }
+    const scope = await ctx.plugin(Object.assign((c: Context) => { installMediaSkills(c) }, { inject: ['skills', 'agents'] }))
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['imagegen'])
+    const imagegen = await ctx.skills.get('imagegen')
+    expect(imagegen?.provider).toBe('dsh-codex')
+    expect(imagegen?.content).toContain('imagegen')
+    expect(imagegen?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    expect(await ctx.skills.get('audio-understanding')).toBeUndefined()
+    expect(await ctx.skills.get('video-understanding')).toBeUndefined()
     await scope.dispose()
     expect(await ctx.skills.list()).toEqual([])
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('offers the audio and video skills only while the agent is on the live Astra route', async () => {
+  const ctx = await skillHost()
+  try {
+    let ready = false
+    let loads = 0
+    let refresh!: () => void
+    const scope = await ctx.plugin(Object.assign((c: Context) => {
+      refresh = installMediaSkills(c, () => ready, async () => { await Promise.resolve(); loads++; ready = true })
+    }, { inject: ['skills', 'agents'] }))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(crypto.randomUUID()) })
+    const route = { provider: 'openai-codex', model: 'gpt-6.3-astra' }
+    const subject = { id: session.id, session, status: 'idle', model: { current: () => route } }
+    const agent = Object.assign(subject, { ctx: createScope(ctx, subject).ctx }) as unknown as Agent
+    ctx.effect(() => ctx.agents.enter(agent))
+    await ctx.agents.announce(agent, 'startup')
+    // The skill tool lists with the agent as its scope; the global view is what other models' catalogs never see.
+    const catalog = async (scope?: object): Promise<string[]> =>
+      (await ctx.skills.list(scope === undefined ? {} : { scope })).map(skill => skill.name)
+    expect(loads).toBe(1)
+    expect(await catalog()).toEqual(['imagegen'])
+    expect(await catalog(agent)).toEqual(['audio-understanding', 'imagegen', 'video-understanding'])
+    for (const name of ['audio-understanding', 'video-understanding']) {
+      const skill = await ctx.skills.get(name, { scope: agent })
+      expect(skill?.provider).toBe('dsh-codex')
+      expect(skill?.content).toContain(name === 'video-understanding' ? 'video_view' : 'audio_understanding')
+      expect(skill?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    }
+    for (const other of [{ provider: 'other', model: route.model }, { provider: route.provider, model: 'gpt-6.3-sol' }]) {
+      Object.assign(route, other)
+      session.append('model/selection', { ...route })
+      expect(await catalog(agent)).toEqual(['imagegen'])
+      expect(await ctx.skills.get('audio-understanding', { scope: agent })).toBeUndefined()
+      expect(await ctx.skills.get('video-understanding', { scope: agent })).toBeUndefined()
+    }
+    Object.assign(route, { provider: 'openai-codex', model: 'gpt-6.3-astra' })
+    session.append('model/selection', { ...route })
+    expect(await catalog(agent)).toHaveLength(3)
+    ready = false
+    refresh()
+    expect(await catalog(agent)).toEqual(['imagegen'])
+    ready = true
+    refresh()
+    expect(await catalog(agent)).toHaveLength(3)
+    // Unloading the plugin retires every per-agent registration it made.
+    await scope.dispose()
+    expect(await catalog(agent)).toEqual([])
   } finally { await ctx.fiber.dispose() }
 })
 

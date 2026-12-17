@@ -34,7 +34,7 @@ The ChatGPT Codex route does not apply the ordinary Responses output-token limit
 
 ## Media routing
 
-DSH projects file attachments to text before dispatch. The media tools read a selected session file through verified attachment streams or a path through the current workspace filesystem. For a cold Astra session the authenticated catalog must be ready before DSH captures the first ToolStep. The registry follows the current model and account. The plugin registers three runtime skills.
+DSH projects file attachments to text before dispatch. The media tools read a selected session file through verified attachment streams or a path through the current workspace filesystem. For a cold Astra session the authenticated catalog must be ready before DSH captures the first ToolStep. The tool registry and the audio and video skills follow the current model and account: while an Agent's route is GPT-6.3 Astra, a scope minted for that Agent files the two skills into its own registry layer, so the skill tool lists them for that Agent alone and no other model's catalog offers or loads them. `imagegen` remains one global runtime skill shared like its tool.
 
 `get_metadata` snapshots the file in DSH's attachment store. `video_view` and `audio_understanding` store selected samples there. Session-specific indexes under `$DSH_HOME/plugin/data/dsh-codex/media` contain opaque references, metadata and call bindings. Retain them with the attachment store if a session must resume. Copying a handle into another session does not grant access. The index has no automatic expiry.
 

@@ -315,10 +315,15 @@ export function apply(ctx: Context, config: Config): void {
   };
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init), credentials);
   let refreshMedia: (() => void) | undefined;
+  let refreshMediaSkills: (() => void) | undefined;
   let refreshSearch: (() => void) | undefined;
   const searchReadiness: WebRunReadiness = new WebRunReadiness(credentials, (input, init) => service.proxy.fetch(input, init));
   let registration: AdapterRegistrationHandle | undefined;
-  const announceCatalog = (): void => { registration?.replace([OPENAI_CODEX_PROVIDER]); refreshMedia?.(); };
+  const announceCatalog = (): void => {
+    registration?.replace([OPENAI_CODEX_PROVIDER]);
+    refreshMedia?.();
+    refreshMediaSkills?.();
+  };
   const refreshCatalog = async (etag?: string): Promise<void> => {
     if (await modelProvider.refreshCatalog(etag)) announceCatalog();
   };
@@ -484,7 +489,10 @@ export function apply(ctx: Context, config: Config): void {
       refreshCatalog,
     )
   );
-  ctx.inject(["skills"], installMediaSkills);
+  ctx.inject(["skills", "agents"], (skillCtx) => {
+    refreshMediaSkills = installMediaSkills(skillCtx, mediaEnabled, refreshCatalog);
+    skillCtx.effect(() => () => { refreshMediaSkills = undefined; }, "dsh-codex: media skill visibility");
+  });
   ctx.inject(["tools", "fs", "attachments", "agents", "workingDirectory"], (mediaCtx) => {
     refreshMedia = installMedia(mediaCtx, mediaEnabled, media, refreshCatalog);
     mediaCtx.effect(() => () => { refreshMedia = undefined; }, "dsh-codex: media visibility");

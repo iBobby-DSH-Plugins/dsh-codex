@@ -108,7 +108,7 @@ The URL accepts `http://` and `https://` proxies. Leave it blank to use `DSH_COD
 
 ## Audio and video
 
-Select GPT-6.3 Astra on `openai-codex` and attach a recording or specify a readable file path. Ask for a transcript, a timeline, or a description of a particular interval. The runtime skills are `audio-understanding`, `video-understanding`, and `imagegen`. The first two tools require an account catalog advertising both audio and image input for this model.
+Select GPT-6.3 Astra on `openai-codex` and attach a recording or specify a readable file path. Ask for a transcript, a timeline, or a description of a particular interval. The runtime skills are `audio-understanding`, `video-understanding`, and `imagegen`. `imagegen` is listed for every model like its tool. The audio and video skills and their tools exist only while the session's current model is GPT-6.3 Astra on `openai-codex` and the account catalog advertises both audio and image input for it; other Codex models and DSH's built-in models never see them in the skill catalog, and a `skill` load by name fails.
 
 Use `get_metadata` with a workspace `path` or `recent_file` (1 selects the latest user file). Reuse the returned `source_ref` in this session. The metadata step runs locally. `video_view` accepts a time window in seconds, an optional frame rate and a maximum short side in pixels or exact dimensions. For example, to inspect a screen recording at 42 seconds, request `start: 42, end: 42.2, fps: 1, resolution: 1080`. Choose `modalities: ["frames"]`, `["audio"]`, both, or `[]` for metadata alone. For speech, `audio_understanding` accepts the same source choices and time window.
 
