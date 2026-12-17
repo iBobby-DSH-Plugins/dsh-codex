@@ -5,3 +5,4 @@ dist-package/
 
 # macOS Finder metadata
 .DS_Store
+.codegraph
