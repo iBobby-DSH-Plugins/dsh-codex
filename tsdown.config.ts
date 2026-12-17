@@ -32,6 +32,8 @@ export default [
     platform: 'node',
     target: 'es2024',
     fixedExtension: false,
+    // lib/ is committed and linked into DSH profiles; stable chunk names keep diffs reviewable.
+    hash: false,
     dts: true,
     clean: true,
     define: {
