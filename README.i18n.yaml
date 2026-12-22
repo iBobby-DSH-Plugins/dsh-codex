@@ -1,7 +1,4 @@
 # Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
-# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
-#   git hash-object README.md README.zh.md
-README.md: 558561537bdf95334298405704e412aaf06e075c
-README.zh.md: 98d6b649d265e6e6948a5e3d1e1bacc05d62f957
+# Git blob hashes of the synchronized Chinese and English editions.
+README.md: 41ebee397205e1e5d5f277532594aabd39e6cdb8
+README.en.md: 4eaa3449d2620373a7d30c496c35ba52a1f0f21d
