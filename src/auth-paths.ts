@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Node-free route constants shared by the Host and browser plugin halves. */
 
 /** Plugin-owned status endpoint consumed by its browser half. */

@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 import { describe, expect, it, vi } from 'vitest'
 import type { AssistantMessageEventStream, TranscriptContext as PiContext, Model, Provider, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import { withOpenAICodexFastMode } from '../src/adapter.ts'

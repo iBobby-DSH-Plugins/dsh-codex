@@ -156,3 +156,5 @@ Remove only the `llm-openai-codex` row from the profile patch. Credential deleti
 ```sh
 dsh plugin --profile web exec dsh-codex logout
 ```
+
+<!-- Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md. -->

@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /**
  * OpenAI Codex standalone web search over the dsh web provider seam.
  * @module dsh-codex/search

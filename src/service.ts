@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Shared host service consumed by optional OpenAI Codex front-door adapters. */
 
 import type { AuthInteraction } from "@earendil-works/pi-ai";

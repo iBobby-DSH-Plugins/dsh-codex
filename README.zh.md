@@ -237,4 +237,4 @@ pnpm run check
 
 ## 许可证
 
-Apache-2.0
+iBobby 的原创代码、修改、提示词和文档采用 [MITNC-1.0](LICENSE)。[上游 Yan-Zero/dsh-codex](docs/THIRD_PARTY_NOTICES.md) 的代码保留 Apache-2.0 许可，不受 MITNC 附加限制。

@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Shared account-command metadata and operations for terminal front doors. */
 
 import type { OpenAICodexService } from "./service.ts";

@@ -237,4 +237,4 @@ Long static prompts are editable Markdown in `prompts/*.md`, wrapped at 80 colum
 
 ## License
 
-Apache-2.0
+Original code, modifications, prompts and documentation by iBobby use [MITNC-1.0](LICENSE). [Upstream material from Yan-Zero/dsh-codex](docs/THIRD_PARTY_NOTICES.md) retains its Apache-2.0 license without MITNC restrictions.

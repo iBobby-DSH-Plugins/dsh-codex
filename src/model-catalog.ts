@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 import type { Api, Model, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { OpenAICodexCatalogAuthorizationError, OpenAICodexRemoteCatalog } from "./model-catalog-remote.ts";
 import type { OpenAICodexRemoteCatalogOptions } from "./model-catalog-remote.ts";

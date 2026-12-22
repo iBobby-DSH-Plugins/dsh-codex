@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 
 type JsonObject = Record<string, unknown>

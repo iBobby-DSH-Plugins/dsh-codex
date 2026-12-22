@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /**
  * Owner-only persistent OAuth credential storage for the OpenAI Codex bundle.
  * @module dsh-codex/store

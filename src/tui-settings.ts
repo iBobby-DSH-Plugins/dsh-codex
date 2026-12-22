@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Display metadata for dsh-tui's optional SettingsSection service. */
 
 import { OPENAI_CODEX_IMAGE_MODELS } from "./image-model.ts";

@@ -67,3 +67,5 @@ Codex 模型从 provider 目录继承其声明的输入模态。现有 dsh Web �
 ## 后果
 
 用户可以在每个 Harness home 登录一次，无需 OpenAI Platform API Key 即可使用账号有权访问的 Codex 模型、视觉输入、压缩和 Codex 搜索。移除 bundle 不会删除凭据。ChatGPT 套餐资格、模型权限、配额、OAuth 行为和独立搜索协议仍由提供方控制，可能独立于本插件发生变化。
+
+<!-- Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md. -->

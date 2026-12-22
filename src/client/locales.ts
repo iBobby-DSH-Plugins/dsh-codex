@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** English copy for the OpenAI Codex settings page. */
 export const en = {
   nav: "OpenAI Codex",

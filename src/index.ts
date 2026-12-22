@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /**
  * Optional OpenAI Codex subscription bundle with ChatGPT OAuth, Codex models,
  * standalone search, browser settings, and vision-aware image input.

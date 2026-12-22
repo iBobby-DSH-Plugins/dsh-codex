@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Compact weekly Codex quota indicator for the Composer tool row. */
 
 import { useEffect, useId, useSyncExternalStore, useState } from 'react'

@@ -1,4 +1,5 @@
+# Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 # Bilingual-pair consistency record for the design document. Re-record with:
 #   git hash-object docs/design.md docs/design.zh.md
-design.md: cf9286cab16488b419130b42ba0ad31975ab1000
-design.zh.md: efeb2c92748a3c3fa067f553d3c5e877cdcb864a
+design.md: cd23efd198ce9b2ca134e39a6ea1aef6693d0646
+design.zh.md: 49ea0c464de8e7c74ecf8c7692211d95b7037116

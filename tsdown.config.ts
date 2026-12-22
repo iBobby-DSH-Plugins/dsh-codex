@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 import { readFileSync } from 'node:fs'
 import type { UserConfig } from 'tsdown'
 import { promptDefines } from './scripts/prompt-markdown.mjs'

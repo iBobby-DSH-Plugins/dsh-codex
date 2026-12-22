@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Inline presentation for imagegen results in the conversation tool stream. */
 
 import { useCallback, useEffect, useRef, useState } from 'react'

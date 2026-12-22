@@ -53,7 +53,7 @@
     "INSTALL.md",
     "README.zh.md"
   ],
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

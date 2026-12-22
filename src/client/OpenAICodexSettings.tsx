@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Plugin-owned OpenAI Codex account page inside the dsh Settings shell. */
 
 import { useCallback, useEffect, useRef, useState } from "react";

@@ -1,3 +1,4 @@
+// Modified by iBobby from Yan-Zero/dsh-codex (Apache-2.0). See docs/THIRD_PARTY_NOTICES.md.
 /** Browser half: OpenAI Codex account management inside dsh Settings. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
