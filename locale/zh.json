@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex 模型接入",
+    "description": "通过 ChatGPT 登录使用 Codex 模型，支持联网搜索、图像生成与媒体分析。"
+  }
+}

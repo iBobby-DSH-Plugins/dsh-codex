@@ -1,7 +1,7 @@
 {
   "name": "dsh-codex",
   "description": "ChatGPT OAuth, Codex models, search, and configurable GPT Image generation for DeepSeek Harness",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -43,7 +43,9 @@
     },
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib",
@@ -51,7 +53,9 @@
     "cordis.patch.yml",
     "docs",
     "INSTALL.md",
-    "README.zh.md"
+    "README.zh.md",
+    "locale/*.json",
+    "icon.svg"
   ],
   "license": "SEE LICENSE IN LICENSE",
   "dsh": {
