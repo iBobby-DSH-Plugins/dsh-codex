@@ -29,11 +29,11 @@ describe('compatibility contract', () => {
     })
   })
 
-  it('matches the published peer requirements and accepts both verified runtimes', async () => {
+  it('matches the published peer requirements and accepts the supported runtimes', async () => {
     const { readFile } = await import('node:fs/promises')
     const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-    for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2']) {
-      for (const pi of ['1.9.0', '1.10.0']) {
+    for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.4']) {
+      for (const pi of ['1.9.0', '1.10.0', '1.11.0']) {
         const report = evaluateCompatibility({ node: '24.22.3', packages: {
           '@deepseek-ai/dsh-llm': dsh,
           '@deepseek-ai/dsh-llm-pi-ai': dsh,
@@ -47,7 +47,7 @@ describe('compatibility contract', () => {
     }
   })
 
-  it.each(['1.8.9', '1.9.0-beta.1', '1.11.0', '1.9.0 || 1.10.0'])('rejects unsupported pi-ai %s', version => {
+  it.each(['1.8.9', '1.9.0-beta.1', '1.12.0', '1.9.0 || 1.10.0'])('rejects unsupported pi-ai %s', version => {
     const packages = { ...compatiblePackages, '@earendil-works/pi-ai': version }
     expect(evaluateCompatibility({ node: '24.22.3', packages }).status).toBe('incompatible')
   })

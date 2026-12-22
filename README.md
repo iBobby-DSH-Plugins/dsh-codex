@@ -23,7 +23,7 @@ ChatGPT subscription authentication and usage-based OpenAI API access are differ
 
 ## Compatibility
 
-Verified with DSH 0.3.0-rc.2 through source review, automated tests and isolated Web loading.
+Verified with DSH 0.3.0-rc.4 through source review, automated tests and isolated Web loading.
 
 Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. Desktop startup confirmed activation. The media tools were verified with synthetic clips and a signed-in Codex subscription through the DSH runtime. The new features have not been exercised in Desktop.
 
@@ -138,7 +138,7 @@ For an eligible Codex GPT conversation, the Web composer also exposes a session-
 
 ## Search
 
-**Settings → OpenAI Codex → Use Codex search** is off by default. Enable it with a valid Codex login to replace DSH's `web_search` and `web_fetch` with one `web_run` tool for any conversation model. Existing conversations apply the change at the next model step. If a Codex search request fails, the current turn loses `web_run` and regains `web_fetch`. The next turn checks whether it can use Codex search again.
+**Settings → OpenAI Codex → Use Codex search** is off by default. Enable it with a valid Codex login to replace DSH's `web_search` and `web_fetch` with one `web_run` tool for any conversation model. Chat retains native web tools when its preset excludes `web_run`. Existing conversations apply the change at the next model step. If a Codex search request fails, the current turn loses `web_run` and regains `web_fetch`. The next turn checks whether it can use Codex search again.
 
 `web_run` uses Codex's standalone search endpoint for web, scientific literature and image queries, opening pages and following links, finding text, PDF page screenshots, and finance, weather, sports and time lookups. You can batch operations and reuse reference IDs. If your profile explicitly pins `web.searchProvider` to `openai-codex` from an older setup, clear that override so the disabled switch uses your native DSH selection.
 
@@ -215,7 +215,7 @@ The refresh-token owner can update the file once with `dsh-codex refresh --json`
 
 ## Compatibility notes
 
-- Current source targets DSH `0.3.0-rc.2` with `@earendil-works/pi-ai` `1.9.0` or `1.10.0`. The target DSH CLI requires Node.js `^24.22.3 || >=26.13.1`. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
+- Current source targets DSH `0.3.0-rc.4` with `@earendil-works/pi-ai` `1.9.0`, `1.10.0` or `1.11.0`. The target DSH CLI requires Node.js `^24.22.3 || >=26.13.1`. The adapter continues to migrate earlier pi-ai replay envelopes at read time.
 - The plugin runs on released dsh plugin surfaces and does not require a modified Harness checkout. It can generate attachments and save local output when installed alone.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.
 - The Codex endpoint does not enforce the ordinary Responses `max_output_tokens` field. Compaction works, but its configured summary cap cannot be imposed server-side on this route.

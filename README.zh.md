@@ -23,7 +23,7 @@ ChatGPT 订阅认证与按量计费的 OpenAI API 是不同产品。本插件只
 
 ## 兼容性
 
-已在 DSH 0.3.0-rc.2 完成源码核对、自动化测试和隔离 Web 加载验证。
+已在 DSH 0.3.0-rc.4 完成源码核对、自动化测试和隔离 Web 加载验证。
 
 DSH 0.3.0-rc.1 的 Desktop 已确认插件启用。媒体工具已通过 DSH 运行时、合成片段及已登录的 Codex 订阅实测，新增功能尚未在 Desktop 界面操作。
 
@@ -138,7 +138,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`。dsh settings �
 
 ## 搜索
 
-**设置 → OpenAI Codex → 使用 Codex 搜索**默认关闭。开启且 Codex 登录有效时，`web_run` 会替换 DSH 的 `web_search` 和 `web_fetch`，各种对话模型共用同一个工具。已有会话从下一次模型调用生效。Codex 搜索请求失败后，同一轮隐藏 `web_run` 并恢复 `web_fetch`，下一轮再检查能否使用 Codex 搜索。
+**设置 → OpenAI Codex → 使用 Codex 搜索**默认关闭。开启且 Codex 登录有效时，`web_run` 会替换 DSH 的 `web_search` 和 `web_fetch`，各种对话模型共用同一个工具。内置 Chat 预设不允许 `web_run` 时，保留原生网页搜索和抓取工具。已有会话从下一次模型调用生效。Codex 搜索请求失败后，同一轮隐藏 `web_run` 并恢复 `web_fetch`，下一轮再检查能否使用 Codex 搜索。
 
 `web_run` 支持网页、论文和图片搜索、打开网页、点链接、查找文本、PDF 页面截图，以及金融、天气、体育和时间查询。可以批量发起操作并复用结果引用 ID。如果旧配置显式把 `web.searchProvider` 固定为 `openai-codex`，请清除该覆盖，使关闭开关时沿用 DSH 的原生搜索配置。
 
@@ -215,7 +215,7 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 
 ## 兼容性说明
 
-- 当前源码面向 DSH `0.3.0-rc.2` 和 `@earendil-works/pi-ai` `1.9.0` 或 `1.10.0`。目标 DSH CLI 需要 Node.js `^24.22.3 || >=26.13.1`。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
+- 当前源码面向 DSH `0.3.0-rc.4` 和 `@earendil-works/pi-ai` `1.9.0`、`1.10.0` 或 `1.11.0`。目标 DSH CLI 需要 Node.js `^24.22.3 || >=26.13.1`。适配器仍在读取时迁移旧版 pi-ai 历史回放数据。
 - 插件只使用已发布的 dsh 插件表层，不要求修改版 Harness checkout。单独安装时即可生成附件并保存本地输出。
 - ChatGPT 套餐资格、模型权限、配额及后端行为由 OpenAI 控制，可能发生变化。
 - Codex 端点不执行普通 Responses 的 `max_output_tokens` 字段。压缩可以工作，但该路由无法在服务端落实配置的摘要上限。

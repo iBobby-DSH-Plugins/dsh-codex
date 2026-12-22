@@ -88,7 +88,26 @@ export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions):
       state.mode = mode
       return
     }
-    const mode = !options.enabled() ? 'native' : failed(agent) ? 'fetch-only' : state.ready ? 'codex' : 'native'
+    let mode: ToolMode = !options.enabled() ? 'native' : failed(agent) ? 'fetch-only' : state.ready ? 'codex' : 'native'
+    // Chat can filter the root even when web_run is registered. Probe the
+    // selected root before masking native search. PTC publishes bindings via run_code.
+    if (mode === 'codex') {
+      registry.set(agent, [definition.name])
+      let admitted = false
+      try {
+        admitted = !!(ctx.tools.get(definition.name, agent) || ctx.tools.get('run_code', agent))
+      } catch (error) {
+        // A root can be temporarily absent during unload or preset rebinding.
+        if (!(error instanceof Error && error.name === 'ToolRegistryUnavailableError')) {
+          registry.set(agent, [])
+          throw error
+        }
+      }
+      if (!admitted) {
+        registry.set(agent, [])
+        mode = 'native'
+      }
+    }
     if (mode === state.mode) return
     const release = mode === 'native' ? undefined : agent.ctx.tools.restrict({
       deny: mode === 'codex' ? ['web_search', 'web_fetch'] : ['web_search'],
@@ -115,6 +134,22 @@ export function installWebRunPolicy(ctx: Context, options: WebRunPolicyOptions):
     if (agent.status !== 'running') publish(agent)
   }
   const refresh = async () => { await Promise.all(ctx.agents.list().map(agent => check(agent))) }
+  // Preset recomposition emits tools/change without replacing the Agent.
+  // Coalesce scope changes and wait for the next step boundary if running.
+  let pending = false
+  ctx.on('tools/change', () => {
+    if (pending || options.searchPolicy === 'external') return
+    pending = true
+    queueMicrotask(() => {
+      pending = false
+      if (lifetime.signal.aborted) return
+      for (const [agent, state] of states) {
+        if (!state.ready || agent.status !== 'idle') continue
+        try { publish(agent) }
+        catch (error) { ctx.logger.warn('Codex search visibility refresh failed', error) }
+      }
+    })
+  })
   ctx.on('agent/created', async ({ agent, signal }) => { await check(agent, signal) })
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/start' && event.type !== 'step/end' && event.type !== 'turn/end') return

@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 
 export const COMPATIBILITY_SCHEMA_VERSION = 1 as const
 export const SUPPORTED_NODE_RANGE = '^24.22.3 || >=26.13.1'
-export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1 || 0.3.0-rc.2'
-export const SUPPORTED_PI_AI_VERSION = '1.9.0 || 1.10.0'
+export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.4'
+export const SUPPORTED_PI_AI_VERSION = '1.9.0 || 1.10.0 || 1.11.0'
 export const PI_AI_PACKAGE = '@earendil-works/pi-ai'
 
 export const DSH_PLUGIN_API_PACKAGES = [

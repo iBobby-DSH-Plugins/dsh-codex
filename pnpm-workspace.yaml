@@ -12,9 +12,9 @@ autoInstallPeers: true
 # dsh-codex tracks coordinated Harness release candidates as soon as they ship.
 minimumReleaseAgeExclude:
   - '@deepseek-ai/*'
-  - '@earendil-works/pi-ai@1.9.0'
-  - '@earendil-works/pi-schema@1.9.0'
-  - '@earendil-works/pi-telemetry@1.9.0'
+  - '@earendil-works/pi-ai@1.11.0'
+  - '@earendil-works/pi-schema@1.11.0'
+  - '@earendil-works/pi-telemetry@1.11.0'
 
 overrides:
-  '@earendil-works/pi-ai': 1.9.0
+  '@earendil-works/pi-ai': 1.11.0

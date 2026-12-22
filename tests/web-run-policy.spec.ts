@@ -61,6 +61,7 @@ async function fixture(
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       async execute() { return name === 'web_search' ? searchValue : name },
     }))
+    return preset
   }
   fillPreset(presetKey)
   const bindings = new WeakMap<Agent, ReturnType<typeof bindScopeParent>>()
@@ -103,6 +104,14 @@ async function fixture(
       Object.assign(agent, { status })
       agentEvents(ctx, agent).emit('agent/status', { status })
     },
+    async switchChat(agent: Agent, chat: boolean) {
+      const key = {}
+      const preset = fillPreset(key)
+      if (chat) await preset.ctx.plugin(NativeToolRegistry, { allow: ['web_search', 'web_fetch'] })
+      bindings.get(agent)?.rebind(chat ? key : presetKey)
+      ctx.emit('tools/change')
+      await Promise.resolve()
+    },
     replacePreset(agent: Agent, searchValue: string) {
       const key = {}
       fillPreset(key, searchValue)
@@ -129,6 +138,18 @@ function names(step: ToolStep, agent: Agent): string[] {
 }
 
 describe('Codex web_run tool admission', () => {
+  it('keeps Chat web tools and restores Codex search after a preset switch', async () => {
+    const app = await fixture()
+    app.enable(true)
+    await app.refresh()
+    const other = await app.addAgent()
+    await app.switchChat(app.first, true)
+    expect(names(await app.step(), app.first)).toEqual(['web_fetch', 'web_search'])
+    expect(names(await app.step(other), other)).toEqual(['web_run'])
+    await app.switchChat(app.first, false)
+    expect(names(await app.step(), app.first)).toEqual(['web_run'])
+  })
+
   it('changes existing and new agents on the next step while keeping the active step intact', async () => {
     const app = await fixture()
     const native = await app.step()
